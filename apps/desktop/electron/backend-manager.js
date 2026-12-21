@@ -36,11 +36,18 @@ class BackendManager extends EventEmitter {
 
   /**
    * @param options javaPath, jarPath, dataDir, getEncryptionKey (async), and optional overrides of DEFAULTS,
-   *   spawn, fetch and log
+   *   spawn, fetch, log and launchArgs, which gives what follows the JVM options (by default, the JAR)
    */
   constructor(options) {
     super();
-    this.#options = { ...DEFAULTS, spawn: nodeSpawn, fetch: globalThis.fetch, log: () => {}, ...options };
+    this.#options = {
+      ...DEFAULTS,
+      spawn: nodeSpawn,
+      fetch: globalThis.fetch,
+      log: () => {},
+      launchArgs: () => ['-jar', options.jarPath],
+      ...options,
+    };
   }
 
   get status() {
@@ -96,7 +103,7 @@ class BackendManager extends EventEmitter {
   }
 
   async #launch() {
-    const { javaPath, jarPath, dataDir, getEncryptionKey, spawn, startupTimeoutMs, log } = this.#options;
+    const { javaPath, launchArgs, dataDir, getEncryptionKey, spawn, startupTimeoutMs, log } = this.#options;
     this.#setStatus('starting');
 
     let encryptionKey;
@@ -109,7 +116,7 @@ class BackendManager extends EventEmitter {
     if (this.#status.state !== 'starting') return; // stop() was called meanwhile
 
     const token = randomBytes(32).toString('hex');
-    const child = spawn(javaPath, [...JVM_OPTIONS, '-jar', jarPath], {
+    const child = spawn(javaPath, [...JVM_OPTIONS, ...launchArgs()], {
       // Environment variables, unlike arguments, are not visible in process listings.
       env: {
         ...process.env,
@@ -224,4 +231,4 @@ function describeExit(code, signal) {
   return signal ? `signal ${signal}` : `exit code ${code}`;
 }
 
-module.exports = { BackendManager };
+module.exports = { BackendManager, JVM_OPTIONS };

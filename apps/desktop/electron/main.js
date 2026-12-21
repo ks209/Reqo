@@ -3,8 +3,9 @@ const { writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, protocol, safeStorage, session } = require('electron');
 const { createAgentBridge } = require('./agent-bridge');
-const { BackendManager } = require('./backend-manager');
+const { BackendManager, JVM_OPTIONS } = require('./backend-manager');
 const { loadEncryptionKey } = require('./encryption-key');
+const { createFastStart } = require('./fast-start');
 const { createHandlers, registerIpc } = require('./ipc');
 const { SCHEME, ORIGIN, createRendererHandler } = require('./renderer-protocol');
 
@@ -75,12 +76,27 @@ function launch() {
   );
   protocol.handle(SCHEME, createRendererHandler(path.join(__dirname, '..', 'dist')));
 
+  const paths = backendPaths();
+  // Tests start Reqo many times with a fresh folder, so they turn it off where they do not test it.
+  const fastStart =
+    process.env.REQO_FAST_START === 'off'
+      ? null
+      : createFastStart({
+          ...paths,
+          cacheDir: path.join(app.getPath('userData'), 'backend-cache'),
+          jvmOptions: JVM_OPTIONS,
+          log: (line) => console.log(`[fast start] ${line}`),
+        });
+  app.on('will-quit', () => fastStart?.cancel());
   backend = new BackendManager({
-    ...backendPaths(),
+    ...paths,
+    ...(fastStart && { launchArgs: fastStart.launchArgs }),
     getEncryptionKey: () => loadEncryptionKey(path.join(app.getPath('userData'), 'credentials.key'), safeStorage),
     log: (line) => console.log(`[backend] ${line}`),
   });
   backend.on('status', (status) => {
+    // After the first start, without slowing it, at low priority.
+    if (status.state === 'ready') setTimeout(() => fastStart?.prepare(), 5000).unref();
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('backend:status-changed', status);
     }

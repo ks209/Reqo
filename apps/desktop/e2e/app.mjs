@@ -7,7 +7,7 @@ import { requireJavaHome } from '../../../scripts/java.mjs';
 const desktopDir = path.resolve(import.meta.dirname, '..');
 
 export async function launch(userDataDir, extraEnv = {}) {
-  const env = { ...process.env, ...extraEnv, REQO_JAVA_HOME: requireJavaHome(), REQO_USER_DATA_DIR: userDataDir };
+  const env = { ...process.env, REQO_FAST_START: 'off', ...extraEnv, REQO_JAVA_HOME: requireJavaHome(), REQO_USER_DATA_DIR: userDataDir };
   delete env.ELECTRON_RUN_AS_NODE;
   const app = await _electron.launch({ args: [desktopDir], env, colorScheme: null });
   const page = await app.firstWindow();
