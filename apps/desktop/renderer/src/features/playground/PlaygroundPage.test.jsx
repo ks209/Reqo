@@ -32,8 +32,26 @@ describe('UI Playground', () => {
     user = userEvent.setup();
   });
 
+  const MOCK = {
+    id: 'm1',
+    projectId: 'shop',
+    name: 'Shop API',
+    port: 4010,
+    running: false,
+    scenarioId: null,
+    definition: {
+      routes: [
+        { id: 'r1', method: 'GET', path: '/orders/:id', response: { status: 200, headers: [], body: '', delayMs: 0 }, variants: [] },
+        { id: 'r2', method: 'POST', path: '/orders', response: { status: 201, headers: [], body: '', delayMs: 0 }, variants: [] },
+      ],
+      resources: [{ id: 'u', path: '/users', idField: 'id', seed: '[]' }],
+      scenarios: [],
+      cors: false,
+    },
+  };
+
   const start = async () => {
-    const bridge = installWorkspaceBridge({ projects: [SHOP], history: [ENTRY] });
+    const bridge = installWorkspaceBridge({ projects: [SHOP], history: [ENTRY], mocks: [MOCK] });
     render(<App />);
     await user.click(screen.getByRole('button', { name: 'UI Playground' }));
     const frame = await screen.findByTitle('Preview');
@@ -80,5 +98,18 @@ describe('UI Playground', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('The data is not valid JSON'));
     expect(posted).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Data from')).toHaveValue('own');
+  });
+
+  it('takes data from what a mock server answers', async () => {
+    const { bridge, fromFrame } = await start();
+    bridge.state.peeks['m1 /users'] = { status: 200, body: '[{"id":1}]', matched: 'Resource /users' };
+    await fromFrame({ type: 'ready' });
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Shop API · GET /users' })).toBeInTheDocument());
+    expect(screen.getByRole('option', { name: 'Shop API · GET /orders/1' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /POST/ })).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Data from'), 'mock m1 /users');
+    expect(bridge.mocks.peek).toHaveBeenCalledWith('m1', '/users');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Data' })).toHaveValue('[\n  {\n    "id": 1\n  }\n]'));
   });
 });

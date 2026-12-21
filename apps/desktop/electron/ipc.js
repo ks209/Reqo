@@ -96,6 +96,23 @@ function createHandlers(backend, nativeTheme, saveFile) {
       backend.request('PUT', `/api/workflows/${id(workflowId)}`, workflowInput(workflow)),
     'workflows:delete': (workflowId) => backend.request('DELETE', `/api/workflows/${id(workflowId)}`),
 
+    'mocks:list': (projectId) => backend.request('GET', inProject(projectId, 'mocks')),
+    'mocks:get': (mockId) => backend.request('GET', `/api/mocks/${id(mockId)}`),
+    'mocks:create': (projectId, mock) => backend.request('POST', inProject(projectId, 'mocks'), mockInput(mock)),
+    'mocks:update': (mockId, mock) => backend.request('PUT', `/api/mocks/${id(mockId)}`, mockInput(mock)),
+    'mocks:delete': (mockId) => backend.request('DELETE', `/api/mocks/${id(mockId)}`),
+    'mocks:start': (mockId) => backend.request('POST', `/api/mocks/${id(mockId)}/start`),
+    'mocks:stop': (mockId) => backend.request('POST', `/api/mocks/${id(mockId)}/stop`),
+    'mocks:scenario': (mockId, scenarioId) =>
+      backend.request('PUT', `/api/mocks/${id(mockId)}/scenario`, {
+        scenarioId: typeof scenarioId === 'string' ? scenarioId : null,
+      }),
+    'mocks:reset': (mockId) => backend.request('POST', `/api/mocks/${id(mockId)}/reset`),
+    'mocks:activity': (mockId, after) => backend.request('GET', `/api/mocks/${id(mockId)}/activity?after=${count(after ?? 0)}`),
+    'mocks:peek': (mockId, path) =>
+      backend.request('GET', `/api/mocks/${id(mockId)}/peek?path=${encodeURIComponent(text(path))}`),
+    'mocks:clear-log': (mockId) => backend.request('DELETE', `/api/mocks/${id(mockId)}/log`),
+
     'runs:start': (workflowId, environmentId) =>
       backend.request('POST', `/api/workflows/${id(workflowId)}/runs`, { environmentId: optionalId(environmentId) }),
     'runs:list': (projectId) => backend.request('GET', inProject(projectId, 'runs')),
@@ -140,6 +157,11 @@ function isTrustedSender(frame, allowedOrigin) {
 // The backend validates the nested content. These only fix which top-level fields can be sent.
 const requestInput = (request) => ({ name: text(request?.name), definition: request?.definition });
 const workflowInput = (workflow) => ({ name: text(workflow?.name), nodes: workflow?.nodes, edges: workflow?.edges });
+const mockInput = (mock) => ({
+  name: text(mock?.name),
+  port: Number.isSafeInteger(mock?.port) ? mock.port : 0,
+  definition: mock?.definition,
+});
 const environmentInput = (environment) => ({
   name: text(environment?.name),
   variables: environment?.variables,

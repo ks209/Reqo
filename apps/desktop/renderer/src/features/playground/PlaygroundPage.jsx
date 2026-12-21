@@ -17,14 +17,16 @@ const separator = 'w-px bg-border outline-none hover:bg-ring/60 focus-visible:bg
 
 /**
  * Builds a React component around JSON, such as an API response, and shows it as it is typed. The component runs in a
- * sandboxed frame (preview.html), which has no access to the app, its data or the network.
+ * sandboxed frame (preview.html), which has no access to the app, its data or the network. Data from a mock server is
+ * read through the backend, as a GET of one of its paths.
  */
-export function PlaygroundPage({ backendStatus }) {
+export function PlaygroundPage({ backendStatus, project }) {
   // The code is kept between launches. The data is not, as it may be a real response.
   const [code, setCode] = useState(() => localStorage.getItem(CODE_KEY) ?? TEMPLATES[0].code);
   const [dataText, setDataText] = useState(SAMPLE_DATA);
   const [source, setSource] = useState('sample');
   const [history, setHistory] = useState(null);
+  const [mockPaths, setMockPaths] = useState([]); // { value, label } of what the project's mocks answer to GET
   const [outcome, setOutcome] = useState({ state: 'waiting' }); // waiting, rendered or failed with a message
   const [frameReady, setFrameReady] = useState(false);
   const [frameKey, setFrameKey] = useState(0); // a new one starts the preview afresh
@@ -45,9 +47,31 @@ export function PlaygroundPage({ backendStatus }) {
     );
   }, [ready]);
 
+  const projectId = project?.id ?? null;
+  useEffect(() => {
+    if (!ready || !projectId) return undefined;
+    let current = true;
+    mockPathsOf(projectId).then(
+      (paths) => current && setMockPaths(paths),
+      () => current && setMockPaths([]),
+    );
+    return () => {
+      current = false;
+    };
+  }, [ready, projectId]);
+
   const chooseSource = async (value) => {
     setSource(value);
-    if (value === 'sample') {
+    if (value.startsWith('mock ')) {
+      const [, mockId, path] = value.split(' ');
+      try {
+        const { status, body } = await api.mocks.peek(mockId, path);
+        if (status >= 400) throw new Error(`The mock answered ${status}.`);
+        setDataText(formatJson(body) ?? body);
+      } catch (cause) {
+        setOutcome({ state: 'failed', message: cause.message });
+      }
+    } else if (value === 'sample') {
       setDataText(SAMPLE_DATA);
     } else if (value !== 'own') {
       try {
@@ -100,6 +124,15 @@ export function PlaygroundPage({ backendStatus }) {
             <Select aria-label="Data from" className="w-72" value={source} onChange={(event) => chooseSource(event.target.value)}>
               <option value="sample">Sample orders</option>
               <option value="own">My own JSON</option>
+              {mockPaths.length > 0 && (
+                <optgroup label="Mock servers">
+                  {mockPaths.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               {history?.length > 0 && (
                 <optgroup label="Responses from History">
                   {history.map((entry) => (
@@ -211,6 +244,20 @@ export function PlaygroundPage({ backendStatus }) {
       </section>
     </div>
   );
+}
+
+/** The paths that a project's mocks answer to GET: their resources, and GET routes, with 1 for each parameter. */
+async function mockPathsOf(projectId) {
+  const paths = [];
+  for (const summary of await api.mocks.list(projectId)) {
+    const { definition } = await api.mocks.get(summary.id);
+    const add = (path) => paths.push({ value: `mock ${summary.id} ${path}`, label: `${summary.name} · GET ${path}` });
+    definition.resources.forEach(({ path }) => add(path));
+    definition.routes
+      .filter(({ method }) => method === 'GET' || method === 'ANY')
+      .forEach(({ path }) => add(path.replace(/:[^/]+/g, '1').replace(/\*$/, '')));
+  }
+  return paths.slice(0, 200);
 }
 
 function shortUrl(url) {

@@ -66,7 +66,7 @@ test('isolates the page from Node and the backend token', async ({}, testInfo) =
     process: typeof window.process,
     bridge: Object.keys(window.reqo).sort(),
   }));
-  expect(exposed).toMatchObject({ require: 'undefined', process: 'undefined', bridge: ['agent', 'appearance', 'backend', 'capture', 'collections', 'environments', 'history', 'projects', 'requests', 'runs', 'workflows', 'workspace'] });
+  expect(exposed).toMatchObject({ require: 'undefined', process: 'undefined', bridge: ['agent', 'appearance', 'backend', 'capture', 'collections', 'environments', 'history', 'mocks', 'projects', 'requests', 'runs', 'workflows', 'workspace'] });
   const blocked = await page.evaluate(() => fetch('http://127.0.0.1:1/').then(() => false, () => true));
   expect(blocked).toBe(true);
   await app.close();

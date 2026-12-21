@@ -18,6 +18,7 @@ function installBridge({ status = READY, projects = [] } = {}) {
     collections: empty,
     requests: empty,
     environments: empty,
+    mocks: empty,
     backend: {
       getStatus: vi.fn(async () => status),
       restart: vi.fn(async () => {}),
@@ -112,14 +113,13 @@ describe('App', () => {
     expect(bridge.backend.restart).toHaveBeenCalledOnce();
   });
 
-  it('marks unfinished sections as not built and supports keyboard navigation', async () => {
+  it('supports keyboard navigation between sections', async () => {
     installBridge();
     render(<App />);
     await openProjects();
     await screen.findByText(/Create one to get started/);
 
     await user.keyboard('{Control>}4{/Control}');
-    expect(screen.getByRole('heading', { name: 'Mock Servers' })).toBeInTheDocument();
-    expect(screen.getByText('Not built yet')).toBeInTheDocument();
+    expect(await screen.findByRole('navigation', { name: 'Mock servers' })).toBeInTheDocument();
   });
 });

@@ -117,7 +117,7 @@ const use = async (name, args = {}) => {
 test('offers tools for every part of Reqo, and marks those that only read', async () => {
   const { tools } = await client.listTools();
   const names = tools.map(({ name }) => name);
-  for (const name of ['list_projects', 'send_request', 'save_workflow', 'run_workflow', 'list_history', 'list_captured_calls']) {
+  for (const name of ['list_projects', 'send_request', 'save_workflow', 'run_workflow', 'list_history', 'list_captured_calls', 'save_mock', 'run_mock']) {
     assert.ok(names.includes(name), name);
   }
   assert.equal(tools.find(({ name }) => name === 'list_projects').annotations.readOnlyHint, true);

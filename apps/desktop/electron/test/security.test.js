@@ -68,6 +68,19 @@ describe('IPC', () => {
     }
   });
 
+  it('forwards only known mock fields, and only plain scenario ids', async () => {
+    const { handlers, backend } = register();
+    const mockId = '00000000-0000-0000-0000-000000000003';
+    await handlers['mocks:update'](trusted, mockId, { name: 'A', port: '4010', definition: { routes: [] }, extra: 1 });
+    expect(backend.request).toHaveBeenCalledWith('PUT', `/api/mocks/${mockId}`, { name: 'A', port: 0, definition: { routes: [] } });
+    await handlers['mocks:scenario'](trusted, mockId, { id: 'x' });
+    expect(backend.request).toHaveBeenCalledWith('PUT', `/api/mocks/${mockId}/scenario`, { scenarioId: null });
+    expect(() => handlers['mocks:activity'](trusted, mockId, -1)).toThrow('Invalid number');
+    for (const channel of ['mocks:get', 'mocks:start', 'mocks:stop', 'mocks:reset', 'mocks:delete', 'mocks:clear-log']) {
+      expect(() => handlers[channel](trusted, 'a/../b')).toThrow('Invalid id');
+    }
+  });
+
   it('accepts only known themes', () => {
     const { handlers, nativeTheme } = register();
     handlers['appearance:set-theme'](trusted, 'light');

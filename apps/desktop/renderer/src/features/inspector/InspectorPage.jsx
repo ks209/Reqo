@@ -18,6 +18,7 @@ import { CallTree } from './CallTree';
 import { capturedRequest } from './capturedRequest';
 import { ConnectPanel } from './ConnectPanel';
 import { toHar } from './har';
+import { NewMockDialog } from '@/features/mocks/NewMockDialog';
 import { SaveCallsDialog } from './SaveCallsDialog';
 import { useCapture } from './useCapture';
 
@@ -34,8 +35,9 @@ const OUTCOMES = [
  * Shows the HTTP calls of Android apps that include the Reqo library, as they happen.
  *
  * @param onSaved called once calls were saved in a project, which the other sections then read again
+ * @param onMockMade called with a mock server made from the calls, to open it
  */
-export function InspectorPage({ backendStatus, onOpenRequest, projects = [], projectId = null, onSaved }) {
+export function InspectorPage({ backendStatus, onOpenRequest, projects = [], projectId = null, onSaved, onMockMade }) {
   const capture = useCapture(backendStatus.state === 'ready');
   const { state, error, change, clear } = capture;
   const [storedWifi, setStoredWifi] = useStoredState('reqo.capture-wifi');
@@ -46,7 +48,7 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
   const [selectedId, setSelectedId] = useState(null);
   const [connecting, setConnecting] = useState(false);
   const [notice, setNotice] = useState(null);
-  const [savingAs, setSavingAs] = useState(null); // 'collection' or 'workflow' while asking
+  const [savingAs, setSavingAs] = useState(null); // 'collection', 'workflow' or 'mock' while asking
   const split = useDefaultLayout({ id: 'reqo.inspector', storage: localStorage });
   const [storedView, setView] = useStoredState('reqo.inspector-view');
   const view = storedView === 'tree' ? 'tree' : 'list';
@@ -185,6 +187,7 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => setSavingAs('collection')}>Save as a collection…</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setSavingAs('workflow')}>Make a workflow…</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setSavingAs('mock')}>Make a mock server…</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               {running && (
@@ -324,7 +327,19 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
           )
         )}
       </section>
-      {savingAs && (
+      {savingAs === 'mock' && (
+        <NewMockDialog
+          calls={shown}
+          projects={projects ?? []}
+          projectId={projectId}
+          onClose={() => setSavingAs(null)}
+          onDone={(mock) => {
+            setSavingAs(null);
+            onMockMade?.(mock);
+          }}
+        />
+      )}
+      {savingAs && savingAs !== 'mock' && (
         <SaveCallsDialog
           workflow={savingAs === 'workflow'}
           calls={shown}

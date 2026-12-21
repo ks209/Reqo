@@ -29,6 +29,7 @@ Reqo must be open. Claude does what it is asked at once, and Reqo shows each cha
 | `list_environments`, `save_environment` | Environments and their variables |
 | `list_workflows`, `get_workflow`, `save_workflow`, `delete_workflow` | Workflows, step by step |
 | `run_workflow`, `get_run`, `list_runs`, `stop_run` | Runs. `run_workflow` waits for the end and tells what each step did |
+| `list_mocks`, `get_mock`, `save_mock`, `run_mock`, `get_mock_activity` | Mock servers: their routes, resources and scenarios, starting and stopping them, and what reached them |
 | `list_history`, `get_history_entry` | Sent requests and their responses |
 | `list_captured_calls`, `get_captured_call` | The Inspector's captured calls |
 
@@ -36,7 +37,7 @@ Reqo must be open. Claude does what it is asked at once, and Reqo shows each cha
   `Authorization` and `Cookie`, and variables such as a token taken from a login are shown as `••••••••`. When Claude
   sends that back, the stored value is kept. A saved request can be sent by its id, so its credentials are used without
   being shown. The Inspector's pairing code is not shown either.
-- **Not offered:** deleting projects, collections, environments or History, the Inspector's pairing and phones, and
+- **Not offered:** deleting projects, collections, environments, mock servers or History, the Inspector's pairing and phones, and
   files.
 - Turning the setting off ends access at once. Reqo makes a new token at every start.
 

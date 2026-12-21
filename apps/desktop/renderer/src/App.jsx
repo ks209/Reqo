@@ -17,6 +17,7 @@ import { sections } from '@/layouts/sections';
 
 // Loaded on the first visit, because the canvas is large and not everyone needs it.
 const WorkflowsPage = lazy(() => import('@/features/workflows/WorkflowsPage'));
+const MocksPage = lazy(() => import('@/features/mocks/MocksPage'));
 const PlaygroundPage = lazy(() => import('@/features/playground/PlaygroundPage').then((module) => ({ default: module.PlaygroundPage })));
 
 export function App() {
@@ -27,6 +28,9 @@ export function App() {
   const [workflowWanted, setWorkflowWanted] = useState(null); // { id }, a workflow to open from elsewhere
   const [workflowsOpened, setWorkflowsOpened] = useState(false);
   if (activeId === 'workflows' && !workflowsOpened) setWorkflowsOpened(true);
+  const [mockWanted, setMockWanted] = useState(null); // { id, projectId }, a mock to open from elsewhere
+  const [mocksOpened, setMocksOpened] = useState(false);
+  if (activeId === 'mocks' && !mocksOpened) setMocksOpened(true);
   const [store] = useState(createRequestStore);
   const [theme, setTheme] = useTheme();
   const backendStatus = useBackendStatus();
@@ -103,6 +107,19 @@ export function App() {
           />
         </Suspense>
       )}
+      {/* Kept once visited, like the workflows, so that a change still being saved is not lost. */}
+      {mocksOpened && (
+        <Suspense fallback={null}>
+          <MocksPage
+            active={activeId === 'mocks'}
+            backendStatus={backendStatus}
+            projectState={projectState}
+            project={project}
+            onSelectProject={setProjectId}
+            mockWanted={mockWanted}
+          />
+        </Suspense>
+      )}
       {quickOpen && (
         <QuickOpen projects={projectState.projects} project={project} onChoose={go} onClose={() => setQuickOpen(false)} />
       )}
@@ -116,12 +133,17 @@ export function App() {
           projects={projectState.projects ?? []}
           projectId={project?.id ?? null}
           onSaved={() => setWorkspaceVersion((version) => version + 1)}
+          onMockMade={(mock) => {
+            setProjectId(mock.projectId);
+            setMockWanted({ id: mock.id, projectId: mock.projectId });
+            setActiveId('mocks');
+          }}
         />
       )}
       {activeId === 'history' && <HistoryPage backendStatus={backendStatus} project={project} onOpenRequest={openRequest} />}
       {activeId === 'playground' && (
         <Suspense fallback={null}>
-          <PlaygroundPage backendStatus={backendStatus} />
+          <PlaygroundPage backendStatus={backendStatus} project={project} />
         </Suspense>
       )}
       {activeId === 'settings' && <SettingsPage theme={theme} onThemeChange={setTheme} />}

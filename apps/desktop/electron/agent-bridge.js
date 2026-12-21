@@ -35,6 +35,15 @@ const OPERATIONS = {
   'runs:list': 'read',
   'runs:get': 'read',
   'runs:cancel': 'change',
+  'mocks:list': 'read',
+  'mocks:get': 'read',
+  'mocks:create': 'change',
+  'mocks:update': 'change',
+  'mocks:start': 'change',
+  'mocks:stop': 'change',
+  'mocks:scenario': 'change',
+  'mocks:reset': 'change',
+  'mocks:activity': 'read',
   'history:list': 'read',
   'history:get': 'read',
   'capture:state': 'read',
@@ -186,6 +195,12 @@ async function perform(handlers, operation, args) {
       return mapData(await call(operation, ...args), ({ pairingCode, pairingLink, ...state }) => state);
     case 'capture:call':
       return mapData(await call(operation, ...args), maskCall);
+    case 'mocks:activity':
+      // Apps that call a mock may send their real credentials.
+      return mapData(await call(operation, ...args), (activity) => ({
+        ...activity,
+        log: activity.log.map((entry) => ({ ...entry, requestHeaders: maskRows(entry.requestHeaders) })),
+      }));
     case 'capture:calls':
       return mapData(await call(operation, ...args), (calls) => calls.map(maskCall));
     default:

@@ -19,7 +19,8 @@ const SHORTCUTS = [
   ['Add a workflow step', '1 to 7'],
   ['Undo and redo in a workflow', 'Ctrl+Z, Ctrl+Y'],
   ['Run a workflow', 'Ctrl+Enter'],
-  ['Clear the captured calls', 'Ctrl+K'],
+  ['Start or stop a mock server', 'Ctrl+Enter'],
+  ['Clear the captured calls, or a mock’s requests', 'Ctrl+K'],
 ];
 
 export function SettingsPage({ theme, onThemeChange }) {

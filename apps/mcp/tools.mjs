@@ -58,6 +58,44 @@ const connection = z.object({
   branch: z.enum(['TRUE', 'FALSE']).optional().describe('Required from a CONDITION step, and only there.'),
 });
 
+const answer = z.object({
+  status: z.number().int().min(100).max(599).default(200),
+  headers: z.array(z.object({ name: z.string(), value: z.string() })).default([]),
+  body: z
+    .string()
+    .default('')
+    .describe('Text. {{path.id}}, {{query.page}}, {{header.name}}, {{body.field}}, {{uuid}} and {{now}} are filled in from the request.'),
+  delayMs: z.number().int().min(0).max(60_000).default(0),
+});
+
+const mockDefinition = z.object({
+  routes: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[A-Za-z0-9-]{1,36}$/),
+        method: z.enum(['ANY', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']),
+        path: z.string().describe('Such as /users/:id, where :id matches one part. A * at the end matches the rest.'),
+        response: answer,
+        variants: z.array(z.object({ scenarioId: z.string(), response: answer })).default([]).describe('Answers in scenarios.'),
+      }),
+    )
+    .max(500)
+    .default([]),
+  resources: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[A-Za-z0-9-]{1,36}$/),
+        path: z.string().describe('Such as /users. It answers GET and POST there, and GET, PUT, PATCH and DELETE at /users/{id}.'),
+        idField: z.string().default('id'),
+        seed: z.string().default('[]').describe('A JSON array of objects: the items it starts with, and returns to on reset.'),
+      }),
+    )
+    .max(50)
+    .default([]),
+  scenarios: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9-]{1,36}$/), name: z.string() })).max(20).default([]),
+  cors: z.boolean().default(false).describe('Whether web pages in a browser may call it. Leave off when it holds real data.'),
+});
+
 const variable = z.object({
   name: z.string(),
   value: z.string().describe('"••••••••" keeps the stored value of a secret.'),
@@ -286,6 +324,61 @@ export function defineTools(call, { pollMs = 500 } = {}) {
         await call('runs:cancel', runId);
         return 'Stopping.';
       },
+    },
+    {
+      name: 'list_mocks',
+      description: "Lists a project's mock servers, with their ports and whether they run.",
+      readOnly: true,
+      input: { projectId: id('project') },
+      run: ({ projectId }) => call('mocks:list', projectId),
+    },
+    {
+      name: 'get_mock',
+      description: 'Reads a mock server: its routes, resources, scenarios, and the scenario it answers in.',
+      readOnly: true,
+      input: { mockId: id('mock server') },
+      run: ({ mockId }) => call('mocks:get', mockId),
+    },
+    {
+      name: 'save_mock',
+      description:
+        'Creates a mock server in a project, or replaces one given by mockId. It listens on 127.0.0.1 at the port once ' +
+        'started, and a running one answers from the change at once.',
+      input: {
+        projectId: optionalId('project, for a new mock server'),
+        mockId: optionalId('mock server'),
+        name: z.string().min(1).max(120),
+        port: z.number().int().min(1024).max(65535),
+        definition: mockDefinition,
+      },
+      run: ({ projectId, mockId, name, port, definition: mock }) => {
+        if (!!projectId === !!mockId) throw new Error('Give either projectId, for a new mock server, or mockId.');
+        return mockId ? call('mocks:update', mockId, { name, port, definition: mock }) : call('mocks:create', projectId, { name, port, definition: mock });
+      },
+    },
+    {
+      name: 'run_mock',
+      description: 'Starts or stops a mock server, chooses its scenario, or puts its resources back to their starting items.',
+      input: {
+        mockId: id('mock server'),
+        action: z.enum(['start', 'stop', 'reset', 'scenario']),
+        scenarioId: z.string().nullish().describe('For "scenario": the scenario to answer in, or null for the usual answers.'),
+      },
+      run: async ({ mockId, action, scenarioId }) => {
+        if (action === 'scenario') return call('mocks:scenario', mockId, scenarioId ?? null);
+        if (action === 'reset') {
+          await call('mocks:reset', mockId);
+          return 'Reset.';
+        }
+        return call(action === 'start' ? 'mocks:start' : 'mocks:stop', mockId);
+      },
+    },
+    {
+      name: 'get_mock_activity',
+      description: 'Reads what reached a running mock server, oldest first, and the current items of its resources.',
+      readOnly: true,
+      input: { mockId: id('mock server') },
+      run: ({ mockId }) => call('mocks:activity', mockId, 0),
     },
     {
       name: 'list_history',

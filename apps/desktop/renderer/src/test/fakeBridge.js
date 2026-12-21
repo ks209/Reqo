@@ -21,6 +21,7 @@ export function installWorkspaceBridge({
   requests = [],
   environments = [],
   workflows = [],
+  mocks = [],
   captured = [],
   history = [],
   runs = [],
@@ -30,6 +31,9 @@ export function installWorkspaceBridge({
     collections,
     environments,
     workflows,
+    mocks, // in full, as the backend gives one; `mockLog` is what reached them, `peeks` maps "id path" to an answer
+    mockLog: [],
+    peeks: {},
     captured,
     history, // sent requests in full, newest first
     runs, // runs in full, newest first; `finishRun` decides how a started one ends
@@ -111,6 +115,29 @@ export function installWorkspaceBridge({
       }),
       update: vi.fn(async (id, input) => replace('workflows', id, input)),
       delete: vi.fn(async (id) => without('workflows', id)),
+    },
+    mocks: {
+      list: vi.fn(async () => ok(state.mocks.map(({ id, name, port, running }) => ({ id, name, port, running })))),
+      get: vi.fn(async (id) => ok(state.mocks.find((mock) => mock.id === id))),
+      create: vi.fn(async (projectId, input) => {
+        state.mocks = [...state.mocks, { id: newId(), projectId, running: false, scenarioId: null, ...input }];
+        return ok(state.mocks.at(-1));
+      }),
+      update: vi.fn(async (id, input) => replace('mocks', id, input)),
+      delete: vi.fn(async (id) => without('mocks', id)),
+      start: vi.fn(async (id) => replace('mocks', id, { running: true })),
+      stop: vi.fn(async (id) => replace('mocks', id, { running: false })),
+      scenario: vi.fn(async (id, scenarioId) => replace('mocks', id, { scenarioId })),
+      reset: vi.fn(async () => ok()),
+      activity: vi.fn(async (id, after) => {
+        const mock = state.mocks.find((item) => item.id === id);
+        return ok({ running: mock.running, log: state.mockLog.filter((entry) => entry.id > after), items: {} });
+      }),
+      peek: vi.fn(async (id, path) => ok(state.peeks[`${id} ${path}`] ?? { status: 404, body: '', matched: null })),
+      clearLog: vi.fn(async () => {
+        state.mockLog = [];
+        return ok();
+      }),
     },
     history: {
       list: vi.fn(async () => ok(state.history.map(({ definition, result, ...summary }) => summary))),

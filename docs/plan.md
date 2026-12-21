@@ -1,19 +1,17 @@
 # Plan
 
-Milestones are built one at a time, and each starts when the owner says so. The next one is milestone 5.
+Milestones are built one at a time, and each starts when the owner says so. The next one is for the owner to choose.
 
 | Milestone | Contents | Status |
 | --- | --- | --- |
 | 1 | Desktop foundation | Built |
 | 2 | API client | Built |
-| 3 | Visual workflow builder, and the mobile network inspector | Built. The inspector is not tried on an Android device yet |
+| 3 | Visual workflow builder, and the mobile network inspector | Built, and tried on a real phone |
 | 4 | Execution engine and history | Built |
-| 5 | Stateful mock servers | Next |
+| 5 | Stateful mock servers | Built |
 | 6 | AI integration | Partly built: the MCP server |
-| 7 | UI playground | Built, without mock APIs, which need milestone 5 |
+| 7 | UI playground | Built, with data from mock servers |
 | 8 | Release | Partly built: the Android library is released on JitPack |
-
-Still open from milestone 3: trying the inspector on a real phone. See milestone 3, part B.
 
 ## Milestone 1: desktop foundation
 
@@ -46,9 +44,8 @@ Shows the HTTP and HTTPS calls of your own Android app in Reqo, without a proxy 
 Capture has its own listener, which is off by default. Both sides prove that they are paired over TLS. Captured calls stay
 in memory, and credentials are hidden until shown.
 
-**Still to check on a phone or emulator:** that a sample app's calls show up over USB and over Wi-Fi, QR pairing, an app
-that pins certificates, the app working the same when Reqo is closed, and a release build capturing nothing. All of it
-is tested on the desktop only, with a Java app standing in for the phone. This needs the Android SDK and a device.
+**Tried on a real phone** by the owner, and it works. The automated tests run on the desktop, with a Java app standing in
+for the phone.
 
 **Later:** Ktor, WebView, WebSocket messages, and iOS with a `URLProtocol` hook.
 
@@ -61,11 +58,23 @@ the API client are kept with their responses. Both are shown in History.
 
 ## Milestone 5: stateful mock servers
 
-Next. From the original brief: dynamic endpoints, resource state, scenario simulation, and a reset. The section is
-in the app already, marked "Not built yet".
+Built. A project's mock servers stand in for APIs that are not ready or not reachable.
 
-A mock server should run in the backend, on `127.0.0.1` unless the user chooses otherwise, and start only on request.
-Captured calls and saved requests are a good start for its endpoints.
+- **Dynamic endpoints:** routes such as `GET /users/:id`, with `*` for the rest of a path, that answer with a status,
+  headers, a body and a delay. The body fills in `{{path.id}}`, `{{query.page}}`, `{{header.name}}`,
+  `{{body.field}}`, `{{uuid}}` and `{{now}}` from the request. It is text, never code.
+- **Resource state:** a resource such as `/users` is a list that answers GET, POST, PUT, PATCH and DELETE like a real
+  API, and keeps what is changed while the mock runs. A query such as `?name=Ada` filters it.
+- **Scenarios:** each route can answer differently in a scenario, such as "Server down", and the scenario is switched
+  while the mock runs.
+- **Reset:** puts the resources back to their starting items. Stopping does too.
+- A mock starts only on request, on `127.0.0.1` with a port of its own, and a change answers at once. It answers only
+  to the names `127.0.0.1` and `localhost`, and lets web pages read it only when CORS is turned on.
+- Made from the Inspector's captured calls, from a collection with the answers it last had in History, or from an
+  example. The Playground and Claude can use mocks too.
+
+**Later:** listening on the local network, so a phone can call a mock; matching on headers or a body; recording a real
+API while passing calls through; and import from OpenAPI.
 
 ## Milestone 6: AI integration
 
@@ -83,7 +92,9 @@ workflows stay data: Reqo never runs code that an assistant wrote. An assistant 
 A first version is built: a React component written beside its live preview, fed with a sample, your own JSON or a
 response from History.
 
-**Still planned:** feeding it from a mock API, once milestone 5 exists, saving several playgrounds, and sharing them.
+**Built since:** data from what a project's mock servers answer, read through the backend.
+
+**Still planned:** saving several playgrounds, and sharing them.
 
 ## Milestone 8: release
 

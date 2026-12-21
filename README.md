@@ -5,10 +5,10 @@
 A local-first desktop app for building, testing and simulating API workflows.
 
 **Status:** Milestones 1 (desktop foundation), 2 (API client), 3 (workflow builder and network inspector), 4 (running
-workflows, and history) and 7 (UI playground) are built. The inspector has not been tried on an Android device yet. What
+workflows, and history), 5 (mock servers) and 7 (UI playground) are built. What
 comes next is in [the plan](docs/plan.md). You can test a request at once or from a cURL command, organise requests in the
 collections of a project, define environments with variables and secrets, send requests and inspect the responses, run
-workflows, look back at what was sent and run, and preview a UI built on a response. Mock servers are labelled "Not built yet".
+workflows, run mock servers that keep state, look back at what was sent and run, and preview a UI built on a response.
 
 ## Requirements
 
@@ -66,10 +66,24 @@ below the selected one and is connected to it. Select a step to change its setti
 project's workflows, the latest 500. Search and filter them, open a sent request again in the API client, or run a
 workflow again. Credentials are stored encrypted, as in saved requests. Responses are kept as they came, on this computer.
 
+## Mock servers
+
+**Mock Servers** runs stand-ins for APIs on this computer. Each listens on `127.0.0.1` at its own port, only after you
+press **Start** (Ctrl+Enter), and answers from any change at once.
+
+- A **route**, such as `GET /users/:id`, answers with a status, headers, a body and a delay. The body can use
+  `{{path.id}}`, `{{query.page}}`, `{{header.name}}`, `{{body.field}}`, `{{uuid}}` and `{{now}}`.
+- A **resource**, such as `/users`, is a list that you can GET, POST, PUT, PATCH and DELETE, which keeps the changes
+  until you **reset** it or stop the mock.
+- A **scenario**, such as "Server down", gives routes other answers. Switch it while the mock runs.
+- Start one from an example, from a collection (answering as History last saw), or from the Inspector's calls with
+  **Make a mock server…**. The requests that reach it are listed below it.
+- Web pages may call it only when **Let web pages call it (CORS)** is on.
+
 ## UI playground
 
 **Playground** shows a React component that you write next to its live preview. It gets JSON as `data`: a sample, your
-own, or a response from History. Start from a table, cards or a detail view. JSX works, and `react` is the only import.
+own, a response from History, or what a mock server answers. Start from a table, cards or a detail view. JSX works, and `react` is the only import.
 The preview runs in a sandbox with no access to the app, its data or the network, except pictures from https addresses.
 
 ## Using Reqo from Claude
