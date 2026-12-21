@@ -62,6 +62,7 @@ describe('API client', () => {
       projectId: null,
       requestId: null,
       name: '',
+      sendId: expect.any(String),
     });
     expect(screen.getByLabelText('Response body')).toHaveValue('{\n  "id": 12345678901234567890\n}');
     await user.click(screen.getByRole('button', { name: 'Raw' }));
@@ -78,14 +79,63 @@ describe('API client', () => {
     expect(await screen.findByText('These variables are not defined: token.')).toBeInTheDocument();
   });
 
+  it('runs the checks of a request and shows them beside the response', async () => {
+    const bridge = await start();
+    bridge.requests.send.mockResolvedValue({
+      ok: true,
+      data: {
+        url: 'http://x.test',
+        response: RESPONSE,
+        error: null,
+        checks: [
+          { description: 'Status equals 200', passed: true, actual: '200' },
+          { description: '$.name exists', passed: false, actual: null },
+        ],
+      },
+    });
+    await user.click(request().getByRole('tab', { name: 'Checks' }));
+    await user.click(screen.getByRole('button', { name: 'Add check' }));
+    await user.click(screen.getByRole('button', { name: 'Add check' }));
+    expect(within(screen.getByRole('group', { name: 'Check 1' })).getByLabelText('Expected')).toHaveValue('200');
+    await user.clear(within(screen.getByRole('group', { name: 'Check 2' })).getByLabelText('Path'));
+    await user.type(within(screen.getByRole('group', { name: 'Check 2' })).getByLabelText('Path'), '$.name');
+    await user.type(url(), 'x.test{Enter}');
+
+    expect(bridge.requests.send.mock.calls[0][1].checks).toEqual([
+      { source: 'STATUS', path: '', operator: 'EQUALS', expected: '200' },
+      { source: 'BODY', path: '$.name', operator: 'EXISTS', expected: '' },
+    ]);
+    await user.click(await screen.findByTestId('check-summary'));
+    expect(screen.getByTestId('check-summary')).toHaveTextContent('1 of 2 failed');
+    expect(within(screen.getByRole('list', { name: 'Checks' })).getByText('nothing found')).toBeInTheDocument();
+  });
+
+  it('sets redirects and the time limit, and cancels a slow send with Esc', async () => {
+    const bridge = await start();
+    let answer;
+    bridge.requests.send.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await user.click(request().getByRole('tab', { name: 'Options' }));
+    await user.click(screen.getByLabelText(/Follow redirects/));
+    await user.type(screen.getByLabelText(/Time limit/), '90');
+    await user.type(url(), 'x.test{Enter}');
+
+    const [, definition, from] = bridge.requests.send.mock.calls[0];
+    expect(definition.options).toEqual({ followRedirects: true, timeoutSeconds: 90 });
+    await user.keyboard('{Escape}');
+    expect(bridge.requests.cancel).toHaveBeenCalledWith(from.sendId);
+    answer({ ok: true, data: { url: 'http://x.test', response: null, error: { code: 'CANCELLED', message: 'The request was cancelled.' } } });
+    expect(await screen.findByText('The request was cancelled.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
   describe('cURL', () => {
     it('fills in an empty request from a pasted command, and opens another tab otherwise', async () => {
       await start();
-      paste(url(), "curl -L http://x.test/a -H 'X-A: 1' -d '{\"b\":2}'");
+      paste(url(), "curl -k http://x.test/a -H 'X-A: 1' -d '{\"b\":2}'");
       expect(url()).toHaveValue('http://x.test/a');
       expect(screen.getByLabelText('Method')).toHaveValue('POST');
       expect(screen.getByLabelText('Request body')).toHaveValue('{"b":2}');
-      expect(screen.getByText(/without -L \(redirects are shown/)).toBeInTheDocument();
+      expect(screen.getByText(/without -k \(certificates are always checked/)).toBeInTheDocument();
 
       paste(document.body, 'curl http://x.test/b');
       expect(tabs()).toHaveLength(2);

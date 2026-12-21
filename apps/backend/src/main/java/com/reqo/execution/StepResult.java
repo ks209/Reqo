@@ -1,5 +1,6 @@
 package com.reqo.execution;
 
+import com.reqo.check.CheckResult;
 import com.reqo.request.send.SendResult;
 import com.reqo.workflow.EdgeDto.Branch;
 import java.time.Instant;
@@ -23,9 +24,6 @@ public record StepResult(String nodeId, String name, String type, Status status,
     public enum Status { RUNNING, PASSED, FAILED, SKIPPED }
 
     public record Sent(String method, String url) {}
-
-    /** @param actual what was found, or null when nothing was */
-    public record CheckResult(String description, boolean passed, String actual) {}
 
     static StepResult running(String nodeId, String name, String type, Instant startedAt) {
         return new StepResult(nodeId, name, type, Status.RUNNING, null, startedAt, null, null, null, null, null, null);

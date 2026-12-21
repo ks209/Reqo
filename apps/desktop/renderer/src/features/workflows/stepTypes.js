@@ -53,16 +53,9 @@ export const STEP_TYPES = {
   },
 };
 
-export const SOURCES = { BODY: 'Body', HEADER: 'Header', STATUS: 'Status', TIME: 'Time (ms)' };
+import { OPERATORS, SOURCES } from '@/features/requests/checks';
 
-export const OPERATORS = {
-  EQUALS: 'equals',
-  NOT_EQUALS: 'does not equal',
-  CONTAINS: 'contains',
-  GREATER_THAN: 'is more than',
-  LESS_THAN: 'is less than',
-  EXISTS: 'exists',
-};
+export { OPERATORS, SOURCES };
 
 export const givesResponse = (type) => type === 'HTTP_REQUEST' || type === 'MOCK_REQUEST';
 

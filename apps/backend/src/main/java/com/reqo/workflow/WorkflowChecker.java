@@ -1,8 +1,10 @@
 package com.reqo.workflow;
 
+import com.reqo.check.Check;
+import com.reqo.check.ResponseChecks;
+import com.reqo.check.Source;
 import com.reqo.common.variables.VariableInterpolator;
 import com.reqo.workflow.NodeConfig.Assertion;
-import com.reqo.workflow.NodeConfig.Check;
 import com.reqo.workflow.NodeConfig.Condition;
 import com.reqo.workflow.NodeConfig.Delay;
 import com.reqo.workflow.NodeConfig.ExtractVariable;
@@ -10,11 +12,8 @@ import com.reqo.workflow.NodeConfig.Extraction;
 import com.reqo.workflow.NodeConfig.HttpRequest;
 import com.reqo.workflow.NodeConfig.MockRequest;
 import com.reqo.workflow.NodeConfig.ReadsResponse;
-import com.reqo.workflow.NodeConfig.Source;
 import com.reqo.workflow.NodeConfig.Transform;
 import com.reqo.workflow.WorkflowResponse.Problem;
-import com.jayway.jsonpath.InvalidPathException;
-import com.jayway.jsonpath.JsonPath;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -104,21 +103,7 @@ class WorkflowChecker {
     }
 
     private static String checkPath(Source source, String path) {
-        if (source == Source.HEADER) {
-            return path.isBlank() ? "Enter a header name." : null;
-        }
-        if (source != Source.BODY || path.isBlank()) {
-            return null; // An empty path means the whole body.
-        }
-        if (!path.startsWith("$")) {
-            return "Start the path with $, as in $.id.";
-        }
-        try {
-            JsonPath.compile(path);
-            return null;
-        } catch (InvalidPathException e) {
-            return "“" + path + "” is not a valid path. Use one like $.data.id.";
-        }
+        return ResponseChecks.problem(source, path);
     }
 
     private static <T> String firstOf(List<T> items, Function<T, String> check) {

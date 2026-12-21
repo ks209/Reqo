@@ -1,6 +1,9 @@
 package com.reqo.workflow;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.reqo.check.Check;
+import com.reqo.check.Operator;
+import com.reqo.check.Source;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.List;
 
@@ -73,26 +76,12 @@ public sealed interface NodeConfig {
         String from();
     }
 
-    enum Source { STATUS, TIME, HEADER, BODY }
-
-    enum Operator { EQUALS, NOT_EQUALS, CONTAINS, GREATER_THAN, LESS_THAN, EXISTS }
-
     /** @param path a JSONPath for BODY, a header name for HEADER, and unused otherwise */
     record Extraction(String name, Source source, String path) {
         public Extraction {
             name = text(name);
             source = source == null ? Source.BODY : source;
             path = text(path);
-        }
-    }
-
-    /** @param path as for {@link Extraction} */
-    record Check(Source source, String path, Operator operator, String expected) {
-        public Check {
-            source = source == null ? Source.STATUS : source;
-            path = text(path);
-            operator = operator == null ? Operator.EQUALS : operator;
-            expected = text(expected);
         }
     }
 

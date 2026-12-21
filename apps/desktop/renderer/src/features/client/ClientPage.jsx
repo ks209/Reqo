@@ -269,6 +269,7 @@ export function ClientPage({
                   onChange={(changes) => store.patch(tab.key, changes)}
                   onSave={saveTab}
                   onSend={sendTab}
+                  onCancel={() => store.cancel(tab.key)}
                   onPasteCurl={pasteCurl}
                   urlRef={urlRef}
                   suggestions={projectState.projects ? suggestions : NONE}
@@ -362,6 +363,7 @@ function RequestView({
   onChange,
   onSave,
   onSend,
+  onCancel,
   onPasteCurl,
   urlRef,
   suggestions,
@@ -373,6 +375,13 @@ function RequestView({
   const splitLayout = useDefaultLayout({ id: `reqo.response-${below ? 'below' : 'beside'}`, storage: localStorage });
   const { definition } = tab;
   const answered = tab.sending || tab.result !== null;
+  // Esc stops a send that takes too long, wherever the focus is.
+  useEffect(() => {
+    if (!tab.sending) return undefined;
+    const onKey = (event) => event.key === 'Escape' && onCancel();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tab.sending, onCancel]);
   // Offered once the request has proved useful, and not again for a server where the answer was "Not now".
   const [storedDismissals, setDismissals] = useStoredState('reqo.suggestions-dismissed');
   const dismissals = storedDismissals?.split(' ') ?? NONE;
@@ -423,6 +432,7 @@ function RequestView({
         disabled={!ready}
         onChange={changeDefinition}
         onSend={onSend}
+        onCancel={onCancel}
         onPasteCurl={onPasteCurl}
         urlRef={urlRef}
       />
@@ -450,7 +460,7 @@ function RequestView({
             <>
               <ResizeHandle className={cn('bg-border', below ? 'h-px' : 'w-px')} />
               <Panel id="response" minSize={below ? 130 : 260}>
-                <ResponsePanel sending={tab.sending} result={tab.result} />
+                <ResponsePanel sending={tab.sending} result={tab.result} onCancel={onCancel} />
               </Panel>
             </>
           )}

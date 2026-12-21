@@ -1,11 +1,13 @@
 package com.reqo.request.send;
 
+import com.reqo.check.ResponseChecks;
 import com.reqo.common.security.SecretUnreadableException;
 import com.reqo.common.variables.CircularVariableException;
 import com.reqo.common.variables.VariableInterpolator;
 import com.reqo.environment.EnvironmentService;
 import com.reqo.request.RequestDefinition;
 import java.net.http.HttpRequest;
+import java.time.Duration;
 import java.util.function.Function;
 import org.springframework.stereotype.Service;
 
@@ -22,7 +24,7 @@ public class SendService {
     }
 
     public SendResult send(SendInput input) {
-        return send(input.definition(), lookup(input.environmentId()));
+        return send(input.definition(), lookup(input.environmentId()), input.sendId());
     }
 
     /** The variables of an environment, or none when the id is null. */
@@ -32,28 +34,55 @@ public class SendService {
 
     /** Sends a request with the given variables, as a workflow does with its own. */
     public SendResult send(RequestDefinition definition, Function<String, String> lookup) {
+        return send(definition, lookup, null);
+    }
+
+    /** Stops a send that is still waiting for its response. Returns whether there was one. */
+    public boolean cancel(String sendId) {
+        return sender.cancel(sendId);
+    }
+
+    private SendResult send(RequestDefinition definition, Function<String, String> lookup, String sendId) {
+        RequestAssembler assembler = assembler(lookup);
         HttpRequest request;
         try {
-            request = assemble(definition, lookup);
+            request = assemble(assembler, definition);
         } catch (SendException e) {
             return SendResult.failure(null, e);
         }
-        String url = request.uri().toString();
+        Integer seconds = definition.options().timeoutSeconds();
         try {
-            return new SendResult(url, sender.send(request), null);
+            HttpSender.Answer answer = sender.send(request, sendId, definition.options().followRedirects(),
+                    seconds == null ? null : Duration.ofSeconds(seconds), assembler.secretHeader());
+            VariableInterpolator expected = new VariableInterpolator(lookup);
+            return new SendResult(answer.url().toString(), answer.response(), null,
+                    ResponseChecks.evaluate(answer.response(), definition.checks(), text -> interpolate(expected, text)));
         } catch (SendException e) {
-            return SendResult.failure(url, e);
+            return SendResult.failure(request.uri().toString(), e);
         }
     }
 
-    private static HttpRequest assemble(RequestDefinition definition, Function<String, String> lookup) {
+    private static RequestAssembler assembler(Function<String, String> lookup) {
+        return new RequestAssembler(new VariableInterpolator(lookup));
+    }
+
+    private static HttpRequest assemble(RequestAssembler assembler, RequestDefinition definition) {
         try {
-            return new RequestAssembler(new VariableInterpolator(lookup)).assemble(definition);
+            return assembler.assemble(definition);
         } catch (CircularVariableException e) {
             throw new SendException("CIRCULAR_VARIABLE", e.getMessage());
         } catch (SecretUnreadableException e) {
             throw new SendException("SECRET_UNREADABLE",
                     "A secret variable in this environment cannot be read. Enter its value again.");
+        }
+    }
+
+    /** A check whose expected value cannot be filled in is compared with the text as written. */
+    private static String interpolate(VariableInterpolator variables, String text) {
+        try {
+            return variables.apply(text);
+        } catch (CircularVariableException | SecretUnreadableException e) {
+            return text;
         }
     }
 }

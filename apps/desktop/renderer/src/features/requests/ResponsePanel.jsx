@@ -1,4 +1,4 @@
-import { LoaderCircle } from 'lucide-react';
+import { Check, LoaderCircle, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CodeEditor } from '@/components/CodeEditor';
 import { JsonTree, parseJsonTree } from '@/components/JsonTree';
@@ -12,12 +12,17 @@ import { cn } from '@/lib/utils';
  * @param result  the backend's SendResult. It may be null only while sending.
  * @param request a captured request to show beside the response: { headers, body }. Hides credentials in both.
  */
-export function ResponsePanel({ sending = false, result, request }) {
+export function ResponsePanel({ sending = false, result, request, onCancel }) {
   return (
     <section aria-label="Response" aria-busy={sending} className="flex h-full min-h-0 flex-col">
       {sending ? (
         <p role="status" className="flex items-center gap-2 p-4 text-muted-foreground">
           <LoaderCircle className="size-4 animate-spin" /> Waiting for the response…
+          {onCancel && (
+            <Button variant="ghost" className="h-7 px-2" title="Cancel (Esc)" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
         </p>
       ) : result.forgotten ? (
         <p className="p-4 text-muted-foreground">This response was cleared to save memory. Send the request again to see it.</p>
@@ -32,7 +37,7 @@ export function ResponsePanel({ sending = false, result, request }) {
               {result.url && <p className="font-mono text-xs break-all text-muted-foreground">{result.url}</p>}
             </div>
           )}
-          {(result.response || request) && <Parts url={result.url} response={result.response} request={request} />}
+          {(result.response || request) && <Parts url={result.url} response={result.response} request={request} checks={result.checks ?? []} />}
         </>
       )}
     </section>
@@ -46,7 +51,7 @@ const VIEWS = [
   ['raw', 'Raw'],
 ];
 
-function Parts({ url, response, request }) {
+function Parts({ url, response, request, checks }) {
   const [storedView, setView] = useStoredState('reqo.json-view');
   const view = VIEWS.some(([id]) => id === storedView) ? storedView : 'formatted';
   const [part, setPart] = useState(response ? 'body' : 'request');
@@ -66,6 +71,7 @@ function Parts({ url, response, request }) {
             </>
           )}
           {request && <TabsTrigger value="request">Request</TabsTrigger>}
+          {checks.length > 0 && <TabsTrigger value="checks">Checks</TabsTrigger>}
         </TabsList>
         {isJson && (
           <div role="group" aria-label="Show the JSON" className="flex items-center gap-0.5">
@@ -87,6 +93,7 @@ function Parts({ url, response, request }) {
             <span data-testid="response-status" className={cn('rounded-md px-2 py-0.5 font-semibold', statusColor(response.status))}>
               {response.status} {response.reason}
             </span>
+            {checks.length > 0 && <CheckSummary checks={checks} onShow={() => setPart('checks')} />}
             <span className="text-muted-foreground">{response.durationMs} ms</span>
             <span className="text-muted-foreground">{formatSize(response.sizeBytes)}</span>
           </p>
@@ -102,6 +109,11 @@ function Parts({ url, response, request }) {
           </TabsContent>
         </>
       )}
+      {checks.length > 0 && (
+        <TabsContent value="checks">
+          <CheckList checks={checks} />
+        </TabsContent>
+      )}
       {request && (
         <TabsContent value="request" className="flex flex-col overflow-hidden">
           <div className={cn('shrink-0 overflow-auto', request.body && 'max-h-1/2')}>
@@ -115,6 +127,41 @@ function Parts({ url, response, request }) {
         </TabsContent>
       )}
     </Tabs>
+  );
+}
+
+/** How many checks passed, as a button that shows them. */
+function CheckSummary({ checks, onShow }) {
+  const failed = checks.filter(({ passed }) => !passed).length;
+  return (
+    <button
+      type="button"
+      data-testid="check-summary"
+      className={cn('flex items-center gap-1 rounded-md px-2 py-0.5 font-medium', failed ? 'bg-destructive/12 text-destructive' : 'bg-success/12 text-success')}
+      title="Show the checks"
+      onClick={onShow}
+    >
+      {failed ? <X className="size-3.5" /> : <Check className="size-3.5" />}
+      {failed ? `${failed} of ${checks.length} failed` : `${checks.length} passed`}
+    </button>
+  );
+}
+
+function CheckList({ checks }) {
+  return (
+    <ul aria-label="Checks" className="divide-y divide-border/60 select-text">
+      {checks.map(({ description, passed, actual }, index) => (
+        <li key={index} className="flex items-start gap-2 px-4 py-1.5">
+          {passed ? <Check aria-label="Passed" className="mt-0.5 size-3.5 shrink-0 text-success" /> : <X aria-label="Failed" className="mt-0.5 size-3.5 shrink-0 text-destructive" />}
+          <span className="min-w-0 flex-1 font-mono text-xs break-all">{description}</span>
+          {!passed && (
+            <span className="max-w-1/2 font-mono text-xs break-all text-muted-foreground">
+              {actual === null ? 'nothing found' : `found ${actual.length > 200 ? `${actual.slice(0, 200)}…` : actual}`}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

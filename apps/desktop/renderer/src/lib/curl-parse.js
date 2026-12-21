@@ -1,3 +1,4 @@
+import { MAX_TIMEOUT_SECONDS } from '@/features/requests/checks';
 import { AUTO_CONTENT_TYPES, BLANK_DEFINITION, METHODS } from '@/features/requests/definition';
 
 /** Whether pasted text is a cURL command rather than a URL. */
@@ -162,7 +163,7 @@ const FLAGS = new Set(['get', 'head', 'insecure', 'location', 'location-trusted'
 const DATA = new Set(['data', 'data-raw', 'data-ascii', 'data-binary', 'data-urlencode', 'json']);
 
 function readOptions(args) {
-  const command = { url: null, method: null, get: false, headers: [], data: [], json: false, form: [], user: null, notes: [] };
+  const command = { url: null, method: null, get: false, headers: [], data: [], json: false, form: [], user: null, notes: [], follow: false, maxTime: null };
   const queue = [...args];
 
   const apply = (option, value) => {
@@ -179,7 +180,11 @@ function readOptions(args) {
     else if (option === 'header') addHeader(command, value);
     else if (option === 'user') command.user = value;
     else if (option === 'url') command.url ??= value;
-    else if (option === 'user-agent') command.headers.push(['User-Agent', value]);
+    else if (option === 'max-time') {
+      const seconds = Math.ceil(Number(value));
+      if (seconds >= 1 && seconds <= MAX_TIMEOUT_SECONDS) command.maxTime = seconds;
+      else command.notes.push(`--max-time ${value}`);
+    } else if (option === 'user-agent') command.headers.push(['User-Agent', value]);
     else if (option === 'referer') command.headers.push(['Referer', value]);
     else if (option === 'oauth2-bearer') command.headers.push(['Authorization', `Bearer ${value}`]);
     else if (option === 'cookie') {
@@ -217,7 +222,10 @@ function readFlag(command, name) {
   if (name === 'get') command.get = true;
   else if (name === 'head') command.method ??= 'HEAD';
   else if (name === 'insecure') command.notes.push('-k (certificates are always checked)');
-  else if (name.startsWith('location')) command.notes.push('-L (redirects are shown, not followed)');
+  else if (name.startsWith('location')) {
+    command.follow = true;
+    if (name === 'location-trusted') command.notes.push('--location-trusted (credentials go only to the same host)');
+  }
   else if (name !== 'basic') command.notes.push(`--${name}`);
   return true;
 }
@@ -252,7 +260,7 @@ const MANAGED_HEADERS = new Set(['host', 'content-length', 'connection', 'upgrad
  * @param command { url, method, headers: [name, value][], data: string[] }, and optionally get, json, form (rows), user
  *   and notes. Returns { definition, notes }.
  */
-export function toRequest({ get = false, json = false, form = [], user = null, notes = [], ...rest }) {
+export function toRequest({ get = false, json = false, form = [], user = null, notes = [], follow = false, maxTime = null, ...rest }) {
   const command = { get, json, form, user, notes, ...rest };
   let headers = command.headers.filter(([name]) => !name.startsWith(':') && !MANAGED_HEADERS.has(name.toLowerCase()));
   const header = (name) => headers.find(([key]) => key.toLowerCase() === name)?.[1];
@@ -289,6 +297,8 @@ export function toRequest({ get = false, json = false, form = [], user = null, n
       headers: headers.map(([name, value]) => row(name, value)),
       auth: { ...BLANK_DEFINITION.auth, ...auth },
       body: { ...BLANK_DEFINITION.body, ...body },
+      checks: [],
+      options: { followRedirects: follow, timeoutSeconds: maxTime },
     },
     notes,
   };

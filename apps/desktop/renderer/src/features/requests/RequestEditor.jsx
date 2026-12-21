@@ -1,15 +1,20 @@
-import { Code } from 'lucide-react';
+import { Code, Settings2 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AuthEditor } from './AuthEditor';
 import { BodyEditor } from './BodyEditor';
+import { ChecksEditor } from './ChecksEditor';
+import { DEFAULT_OPTIONS, hasOptions } from './checks';
 import { CurlPanel } from './CurlPanel';
 import { KeyValueEditor } from './KeyValueEditor';
+import { OptionsEditor } from './OptionsEditor';
 
 const active = (rows) => rows.filter(({ enabled, name }) => enabled && name.trim()).length;
 
 /** Everything about a request except its method and URL. `part` names the visible tab. */
 export function RequestEditor({ definition, part, variables, onChange, onPartChange }) {
   const set = (changes) => onChange({ ...definition, ...changes });
+  const checks = definition.checks ?? [];
+  const options = definition.options ?? DEFAULT_OPTIONS;
   return (
     <Tabs value={part} onValueChange={onPartChange} className="flex h-full min-h-0 flex-col">
       <TabsList aria-label="Request parts">
@@ -22,7 +27,13 @@ export function RequestEditor({ definition, part, variables, onChange, onPartCha
         <TabsTrigger value="headers" count={active(definition.headers)} marked={definition.auth.type !== 'NONE'}>
           Headers & Auth
         </TabsTrigger>
-        <TabsTrigger value="curl" className="ml-auto" title="The request as a cURL command">
+        <TabsTrigger value="checks" count={checks.length}>
+          Checks
+        </TabsTrigger>
+        <TabsTrigger value="options" className="ml-auto" marked={hasOptions(options)} title="Redirects and time limit" aria-label="Options">
+          <Settings2 className="size-3.5" />
+        </TabsTrigger>
+        <TabsTrigger value="curl" title="The request as a cURL command">
           <Code className="size-3.5" />
           cURL
         </TabsTrigger>
@@ -38,6 +49,12 @@ export function RequestEditor({ definition, part, variables, onChange, onPartCha
       </TabsContent>
       <TabsContent value="body">
         <BodyEditor body={definition.body} onChange={(body) => set({ body })} />
+      </TabsContent>
+      <TabsContent value="checks">
+        <ChecksEditor checks={checks} onChange={(next) => set({ checks: next })} />
+      </TabsContent>
+      <TabsContent value="options">
+        <OptionsEditor options={options} onChange={(next) => set({ options: next })} />
       </TabsContent>
       <TabsContent value="curl">
         <CurlPanel definition={definition} variables={variables} />

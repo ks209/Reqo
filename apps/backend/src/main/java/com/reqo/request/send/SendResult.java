@@ -1,13 +1,24 @@
 package com.reqo.request.send;
 
+import com.reqo.check.CheckResult;
 import java.util.List;
 
 /**
  * Exactly one of {@code response} and {@code error} is set.
  *
- * @param url the address after replacing variables, or null if the request could not be built
+ * @param url    the address after replacing variables, or after the last redirect that was followed; null if the
+ *               request could not be built
+ * @param checks the request's checks on the response, empty when there is none or no response
  */
-public record SendResult(String url, Response response, Failure error) {
+public record SendResult(String url, Response response, Failure error, List<CheckResult> checks) {
+
+    public SendResult {
+        checks = checks == null ? List.of() : List.copyOf(checks);
+    }
+
+    public SendResult(String url, Response response, Failure error) {
+        this(url, response, error, List.of());
+    }
 
     /**
      * @param body      the decoded text, or null when the body is binary

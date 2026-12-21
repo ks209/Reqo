@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('reqo', {
     update: operation('requests:update'),
     delete: operation('requests:delete'),
     send: operation('requests:send'),
+    cancel: operation('requests:cancel'),
   },
   history: {
     list: operation('history:list'),

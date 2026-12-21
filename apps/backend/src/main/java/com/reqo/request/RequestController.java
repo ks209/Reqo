@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import jakarta.validation.constraints.Pattern;
 
 @RestController
 class RequestController {
@@ -71,5 +72,12 @@ class RequestController {
             log.warn("Could not add a sent request to the history", e);
         }
         return result;
+    }
+
+    /** Stops a send that is still waiting. Nothing happens when it has already finished. */
+    @PostMapping("/api/requests/send/{sendId}/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void cancel(@PathVariable @Pattern(regexp = SendInput.SEND_ID) String sendId) {
+        sender.cancel(sendId);
     }
 }

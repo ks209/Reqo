@@ -16,6 +16,11 @@ test.beforeAll(async () => {
     let body = '';
     for await (const chunk of request) body += chunk;
     received.push({ method: request.method, url: request.url, headers: request.headers, body });
+    if (request.url === '/moved') {
+      response.writeHead(302, { Location: '/v1/orders' }).end();
+      return;
+    }
+    if (request.url === '/slow') return; // never answers
     const allowed = request.headers.authorization === `Bearer ${SECRET}`;
     response.writeHead(allowed ? 201 : 401, { 'Content-Type': 'application/json', 'X-Trace': 'abc' });
     response.end(allowed ? '{"orderId":12345678901234567890,"status":"PENDING"}' : '{"error":"no token"}');
@@ -26,7 +31,10 @@ test.beforeAll(async () => {
 test.beforeEach(() => {
   received = [];
 });
-test.afterAll(() => server.close());
+test.afterAll(() => {
+  server.closeAllConnections();
+  server.close();
+});
 
 const openTabs = (page) => page.getByRole('list', { name: 'Open requests' }).getByRole('listitem');
 const requestPart = (page, name) => page.getByRole('region', { name: 'Request', exact: true }).getByRole('tab', { name });
@@ -175,6 +183,37 @@ test('builds, sends, saves and reopens a request that uses an environment', asyn
   await second.page.getByRole('button', { name: 'Send' }).click();
   await expect(second.page.getByTestId('response-status')).toHaveText('201 Created');
   await second.app.close();
+});
+
+test('follows a redirect, runs checks and cancels a request that hangs', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('user-data'));
+  await expect(backendState(page)).toHaveText('Backend ready');
+
+  await page.getByRole('textbox', { name: 'URL', exact: true }).click();
+  await paste(page, `curl -L -H 'Authorization: Bearer ${SECRET}' ${baseUrl}/moved`);
+  await requestPart(page, 'Checks').click();
+  await page.getByRole('button', { name: 'Add check' }).click();
+  await page.keyboard.press('Control+Enter');
+
+  await expect(page.getByTestId('response-status')).toHaveText('201 Created');
+  expect(received.map(({ url }) => url)).toEqual(['/moved', '/v1/orders']);
+  expect(received[1].headers.authorization).toBe(`Bearer ${SECRET}`);
+  await expect(page.getByTestId('check-summary')).toHaveText('1 of 1 failed');
+  await page.getByTestId('check-summary').click();
+  await expect(page.getByRole('list', { name: 'Checks' })).toContainText('Status equals 200');
+  await page.screenshot({ path: testInfo.outputPath('checks.png') });
+
+  await page.getByRole('textbox', { name: 'URL', exact: true }).fill(`${baseUrl}/slow`);
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('Waiting for the response…')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('The request was cancelled.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
+
+  // A quick test with content asks to be saved when the window closes.
+  await page.getByRole('button', { name: 'Close slow' }).click();
+  await page.getByRole('button', { name: 'Don’t save' }).click();
+  await app.close();
 });
 
 test('asks about every unsaved request, every time the window closes', async ({}, testInfo) => {

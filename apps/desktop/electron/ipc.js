@@ -1,5 +1,8 @@
 // Above the backend's own limit (reqo.send.timeout), so its explanation arrives instead of ours.
-const SEND_TIMEOUT_MS = 40_000;
+// The backend gives up after the request's own limit (30 s by default, 300 s at most); this waits a little longer.
+const SEND_DEFAULT_SECONDS = 30;
+const SEND_MAX_SECONDS = 300;
+const SEND_GRACE_MS = 10_000;
 
 /**
  * Registers the IPC handlers behind preload.js.
@@ -61,7 +64,7 @@ function createHandlers(backend, nativeTheme, saveFile) {
     'requests:update': (requestId, request) =>
       backend.request('PUT', `/api/requests/${id(requestId)}`, requestInput(request)),
     'requests:delete': (requestId) => backend.request('DELETE', `/api/requests/${id(requestId)}`),
-    // `from` says where the request came from, for the history: { projectId, requestId, name }.
+    // `from` says where the request came from, for the history: { projectId, requestId, name }, and its sendId.
     'requests:send': (environmentId, definition, from) =>
       backend.request(
         'POST',
@@ -72,9 +75,11 @@ function createHandlers(backend, nativeTheme, saveFile) {
           projectId: optionalId(from?.projectId),
           requestId: optionalId(from?.requestId),
           name: text(from?.name),
+          sendId: from?.sendId == null ? null : sendId(from.sendId),
         },
-        { timeoutMs: SEND_TIMEOUT_MS },
+        { timeoutMs: sendTimeoutMs(definition) },
       ),
+    'requests:cancel': (id) => backend.request('POST', `/api/requests/send/${sendId(id)}/cancel`),
 
     'history:list': () => backend.request('GET', '/api/history'),
     'history:get': (entryId) => backend.request('GET', `/api/history/${id(entryId)}`),
@@ -170,6 +175,17 @@ const environmentInput = (environment) => ({
 function id(value) {
   if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/.test(value)) throw new Error('Invalid id.');
   return value;
+}
+
+function sendId(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(value)) throw new Error('Invalid send id.');
+  return value;
+}
+
+function sendTimeoutMs(definition) {
+  const seconds = Number(definition?.options?.timeoutSeconds);
+  const limit = Number.isInteger(seconds) && seconds >= 1 ? Math.min(seconds, SEND_MAX_SECONDS) : SEND_DEFAULT_SECONDS;
+  return limit * 1000 + SEND_GRACE_MS;
 }
 
 function optionalId(value) {

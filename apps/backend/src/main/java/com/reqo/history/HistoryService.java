@@ -42,8 +42,7 @@ public class HistoryService {
     /** Called after sending, never while waiting for the server. */
     public void record(SendInput input, SendResult result) {
         RequestDefinition definition = input.definition();
-        RequestDefinition stored = new RequestDefinition(definition.method(), definition.url(), definition.params(),
-                definition.headers(), definition.auth().mapCredentials(cipher::encrypt), definition.body());
+        RequestDefinition stored = definition.withAuth(definition.auth().mapCredentials(cipher::encrypt));
         SendResult.Response response = result.response() == null ? null : shortened(result.response());
         String url = result.url() != null ? result.url() : definition.url();
         history.save(new HistoryEntry(new HistoryEntry.Sent(projectOrNull(input.projectId()), input.requestId(),
@@ -70,8 +69,7 @@ public class HistoryService {
     public HistoryResponse get(String id) {
         HistoryEntry entry = find(id);
         RequestDefinition stored = json.readValue(entry.getDefinition(), RequestDefinition.class);
-        RequestDefinition definition = new RequestDefinition(stored.method(), stored.url(), stored.params(),
-                stored.headers(), stored.auth().mapCredentials(cipher::decryptOrNull), stored.body());
+        RequestDefinition definition = stored.withAuth(stored.auth().mapCredentials(cipher::decryptOrNull));
         SendResult result = new SendResult(entry.getUrl(),
                 entry.getResponse() == null ? null : json.readValue(entry.getResponse(), SendResult.Response.class),
                 entry.getErrorCode() == null ? null

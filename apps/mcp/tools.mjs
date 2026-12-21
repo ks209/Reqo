@@ -30,6 +30,24 @@ const definition = z
         keyIn: z.enum(['HEADER', 'QUERY']).nullish(),
       })
       .default({ type: 'NONE' }),
+    checks: z
+      .array(
+        z.object({
+          source: z.enum(['STATUS', 'TIME', 'HEADER', 'BODY']),
+          path: z.string().default('').describe('A JSONPath such as $.id for BODY, a header name for HEADER.'),
+          operator: z.enum(['EQUALS', 'NOT_EQUALS', 'CONTAINS', 'GREATER_THAN', 'LESS_THAN', 'EXISTS']),
+          expected: z.string().default(''),
+        }),
+      )
+      .max(50)
+      .default([])
+      .describe('Run on every response; the results come back as "checks". Give the saved ones back to keep them.'),
+    options: z
+      .object({
+        followRedirects: z.boolean().default(false),
+        timeoutSeconds: z.number().int().min(1).max(300).nullish().describe('Empty for 30 seconds.'),
+      })
+      .default({ followRedirects: false }),
   })
   .describe(
     'A request. Prefer {{variables}} for credentials, such as a bearer token of {{token}}. Secrets read from Reqo show as ' +

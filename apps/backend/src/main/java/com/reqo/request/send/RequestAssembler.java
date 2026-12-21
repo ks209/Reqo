@@ -20,6 +20,7 @@ class RequestAssembler {
     private static final String CONTENT_TYPE = "Content-Type";
 
     private final VariableInterpolator variables;
+    private String secretHeader;
 
     RequestAssembler(VariableInterpolator variables) {
         this.variables = variables;
@@ -67,9 +68,15 @@ class RequestAssembler {
                     params.add(new KeyValue(name, value, true));
                 } else {
                     replaceHeader(headers, name, value);
+                    secretHeader = name;
                 }
             }
         }
+    }
+
+    /** The header that carries an API key, after {@link #assemble}, or null when there is none. */
+    String secretHeader() {
+        return secretHeader;
     }
 
     private String credential(String value, String label) {

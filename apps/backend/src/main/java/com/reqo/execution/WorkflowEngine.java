@@ -1,13 +1,17 @@
 package com.reqo.execution;
 
-import com.jayway.jsonpath.InvalidPathException;
-import com.jayway.jsonpath.JsonPath;
-import com.jayway.jsonpath.PathNotFoundException;
+import static com.reqo.check.ResponseChecks.compare;
+import static com.reqo.check.ResponseChecks.read;
+import static com.reqo.check.ResponseChecks.where;
+import static com.reqo.check.ResponseChecks.words;
+
+import com.reqo.check.CheckResult;
+import com.reqo.check.Operator;
+import com.reqo.check.ResponseChecks;
 import com.reqo.common.error.NotFoundException;
 import com.reqo.common.security.SecretUnreadableException;
 import com.reqo.common.variables.CircularVariableException;
 import com.reqo.common.variables.VariableInterpolator;
-import com.reqo.execution.StepResult.CheckResult;
 import com.reqo.execution.StepResult.Status;
 import com.reqo.request.RequestDefinition;
 import com.reqo.request.RequestResponse;
@@ -16,11 +20,8 @@ import com.reqo.request.send.SendResult.Response;
 import com.reqo.workflow.EdgeDto;
 import com.reqo.workflow.EdgeDto.Branch;
 import com.reqo.workflow.NodeConfig;
-import com.reqo.workflow.NodeConfig.Operator;
-import com.reqo.workflow.NodeConfig.Source;
 import com.reqo.workflow.NodeDto;
 import com.reqo.workflow.WorkflowGraph;
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -34,7 +35,6 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Runs the steps of a workflow one at a time, each after the steps it is connected to. A step runs when at least one
@@ -46,7 +46,6 @@ class WorkflowEngine {
     /** Longer bodies are cut short in what a run keeps. */
     static final int MAX_BODY_CHARS = 256_000;
 
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** What the engine needs from the rest of Reqo. */
     interface Services {
@@ -219,8 +218,16 @@ class WorkflowEngine {
         }
         Response response = shortened(result.response());
         responses.put(node.id(), response);
+        // The checks saved with the request hold wherever it is sent.
+        List<CheckResult> checks = result.checks().isEmpty() ? null : result.checks();
+        long failed = result.checks().stream().filter(check -> !check.passed()).count();
+        if (failed > 0) {
+            String message = failed == 1 ? "1 check of the request failed." : failed + " checks of the request failed.";
+            throw new StepFailure(message, new StepResult(node.id(), name, type(node), Status.FAILED, message, started,
+                    elapsed(started), null, sent, response, null, checks));
+        }
         return new StepResult(node.id(), name, type(node), Status.PASSED, describe(response), started,
-                elapsed(started), null, sent, response, null, null);
+                elapsed(started), null, sent, response, null, checks);
     }
 
     private StepResult mock(NodeDto node, NodeConfig.MockRequest config, Instant started) {
@@ -256,14 +263,7 @@ class WorkflowEngine {
 
     private StepResult assertion(NodeDto node, NodeConfig.Assertion config, WorkflowGraph graph, Instant started) {
         Response response = responseFor(node, config.from(), graph);
-        List<CheckResult> checks = new ArrayList<>();
-        for (NodeConfig.Check check : config.checks()) {
-            String actual = read(response, check.source(), check.path());
-            String expected = interpolate(check.expected());
-            checks.add(new CheckResult(where(check.source(), check.path()) + " " + words(check.operator())
-                    + (check.operator() == Operator.EXISTS ? "" : " " + expected),
-                    compare(actual, check.operator(), expected), actual));
-        }
+        List<CheckResult> checks = ResponseChecks.evaluate(response, config.checks(), this::interpolate);
         long failed = checks.stream().filter(check -> !check.passed()).count();
         if (failed > 0) {
             String message = failed == 1 ? "1 check failed." : failed + " checks failed.";
@@ -341,88 +341,6 @@ class WorkflowEngine {
             throw new StepFailure("No request ran before it.", null);
         }
         return latest;
-    }
-
-    /** Gives null when nothing is found. */
-    static String read(Response response, Source source, String path) {
-        return switch (source) {
-            case STATUS -> String.valueOf(response.status());
-            case TIME -> String.valueOf(response.durationMs());
-            case HEADER -> response.headers().stream().filter(header -> header.name().equalsIgnoreCase(path))
-                    .map(SendResult.Header::value).findFirst().orElse(null);
-            case BODY -> {
-                String body = response.body();
-                if (body == null) {
-                    yield null;
-                }
-                if (path.isBlank()) {
-                    yield body;
-                }
-                try {
-                    Object value = JsonPath.read(body, path);
-                    yield value instanceof String text ? text
-                            : value instanceof Map<?, ?> || value instanceof List<?> ? JSON.writeValueAsString(value)
-                            : String.valueOf(value);
-                } catch (PathNotFoundException e) {
-                    yield null;
-                } catch (InvalidPathException e) {
-                    // Also when the body is not JSON.
-                    yield null;
-                }
-            }
-        };
-    }
-
-    /** Numbers are compared as numbers, everything else as text. Nothing found only passes "does not equal". */
-    static boolean compare(String actual, Operator operator, String expected) {
-        if (operator == Operator.EXISTS) {
-            return actual != null;
-        }
-        if (actual == null) {
-            return operator == Operator.NOT_EQUALS;
-        }
-        BigDecimal left = number(actual);
-        BigDecimal right = number(expected);
-        boolean numbers = left != null && right != null;
-        return switch (operator) {
-            case EQUALS -> numbers ? left.compareTo(right) == 0 : actual.equals(expected);
-            case NOT_EQUALS -> numbers ? left.compareTo(right) != 0 : !actual.equals(expected);
-            case CONTAINS -> actual.contains(expected);
-            case GREATER_THAN -> numbers && left.compareTo(right) > 0;
-            case LESS_THAN -> numbers && left.compareTo(right) < 0;
-            case EXISTS -> true;
-        };
-    }
-
-    private static BigDecimal number(String text) {
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-        try {
-            return new BigDecimal(text.strip());
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    private static String where(Source source, String path) {
-        return switch (source) {
-            case STATUS -> "Status";
-            case TIME -> "Time";
-            case HEADER -> "Header " + path;
-            case BODY -> path.isBlank() ? "Body" : path;
-        };
-    }
-
-    private static String words(Operator operator) {
-        return switch (operator) {
-            case EQUALS -> "equals";
-            case NOT_EQUALS -> "does not equal";
-            case CONTAINS -> "contains";
-            case GREATER_THAN -> "is greater than";
-            case LESS_THAN -> "is less than";
-            case EXISTS -> "exists";
-        };
     }
 
     // --- bookkeeping

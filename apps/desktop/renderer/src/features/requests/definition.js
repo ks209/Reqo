@@ -21,6 +21,8 @@ export const BLANK_DEFINITION = {
   headers: [],
   auth: { type: 'NONE', token: '', username: '', password: '', keyName: '', keyValue: '', keyIn: 'HEADER' },
   body: { type: 'NONE', text: '', fields: [] },
+  checks: [],
+  options: { followRedirects: false, timeoutSeconds: null },
 };
 
 /** Whether anything was entered. The method alone does not count. */

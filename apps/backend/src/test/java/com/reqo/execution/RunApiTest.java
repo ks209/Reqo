@@ -208,6 +208,19 @@ class RunApiTest extends ApiTest {
     }
 
     @Test
+    void failsAStepWhenTheChecksOfItsRequestFail() throws Exception {
+        String me = request("Me", "{\"method\":\"GET\",\"url\":\"{{baseUrl}}/me\",\"checks\":["
+                + "{\"source\":\"STATUS\",\"operator\":\"EQUALS\",\"expected\":\"200\"}]}");
+        save(node("me", 0, "{\"type\":\"HTTP_REQUEST\",\"requestId\":\"" + me + "\"}"), "");
+
+        // Not signed in, so the status is 401.
+        finished(start(environment())).andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.steps[0].message").value("1 check of the request failed."))
+                .andExpect(jsonPath("$.steps[0].checks[0].actual").value("401"))
+                .andExpect(jsonPath("$.steps[0].response.status").value(401));
+    }
+
+    @Test
     void refusesAWorkflowThatCannotRun() throws Exception {
         call(POST, "/api/workflows/" + workflow + "/runs", "{}").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("WORKFLOW_EMPTY"));

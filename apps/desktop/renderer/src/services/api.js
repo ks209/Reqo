@@ -26,7 +26,7 @@ function wrap(group, names) {
 export const api = {
   projects: wrap('projects', ['list', 'create']),
   collections: wrap('collections', ['list', 'create', 'rename', 'delete']),
-  requests: wrap('requests', ['list', 'get', 'create', 'update', 'delete', 'send']),
+  requests: wrap('requests', ['list', 'get', 'create', 'update', 'delete', 'send', 'cancel']),
   environments: wrap('environments', ['list', 'create', 'update', 'delete']),
   workflows: wrap('workflows', ['list', 'get', 'create', 'update', 'delete']),
   mocks: wrap('mocks', ['list', 'get', 'create', 'update', 'delete', 'start', 'stop', 'scenario', 'reset', 'activity', 'peek', 'clearLog']),

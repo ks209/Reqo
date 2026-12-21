@@ -52,10 +52,22 @@ describe('IPC', () => {
     expect(backend.request).toHaveBeenCalledWith(
       'POST',
       '/api/requests/send',
-      { environmentId: null, definition: { method: 'GET' }, projectId, requestId: null, name: '' },
+      { environmentId: null, definition: { method: 'GET' }, projectId, requestId: null, name: '', sendId: null },
       { timeoutMs: 40_000 },
     );
     expect(() => handlers['requests:send'](trusted, null, {}, { projectId: '../x' })).toThrow('Invalid id');
+    expect(() => handlers['requests:send'](trusted, null, {}, { sendId: 'a/b' })).toThrow('Invalid send id');
+  });
+
+  it('waits as long as the request may take, and cancels a send by its id', async () => {
+    const { handlers, backend } = register();
+    await handlers['requests:send'](trusted, null, { options: { timeoutSeconds: 120 } }, { sendId: 's-1' });
+    expect(backend.request.mock.calls.at(-1)[3]).toEqual({ timeoutMs: 130_000 });
+    await handlers['requests:send'](trusted, null, { options: { timeoutSeconds: 9999 } }, {});
+    expect(backend.request.mock.calls.at(-1)[3]).toEqual({ timeoutMs: 310_000 });
+    await handlers['requests:cancel'](trusted, 's-1');
+    expect(backend.request).toHaveBeenLastCalledWith('POST', '/api/requests/send/s-1/cancel');
+    expect(() => handlers['requests:cancel'](trusted, '../x')).toThrow('Invalid send id');
   });
 
   it('starts and follows workflow runs by id', async () => {

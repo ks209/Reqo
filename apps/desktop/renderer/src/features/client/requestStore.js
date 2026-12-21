@@ -189,9 +189,10 @@ export function createRequestStore() {
     /** `projectId` is the project shown, kept in the history with a request that is not saved. */
     async send(key, environmentId, projectId = null) {
       const { sending, definition, requestId, name } = tabs.get(key);
-      const from = { projectId: tabs.get(key).projectId ?? projectId, requestId, name };
       if (sending) return;
-      store.patch(key, { sending: true });
+      const sendId = crypto.randomUUID();
+      const from = { projectId: tabs.get(key).projectId ?? projectId, requestId, name, sendId };
+      store.patch(key, { sending: true, sendId });
       let result;
       try {
         result = await api.requests.send(environmentId, definition, from);
@@ -201,8 +202,19 @@ export function createRequestStore() {
       if (!tabs.has(key)) return;
       responses.delete(key);
       responses.set(key, result.response?.body?.length ?? 0);
-      store.patch(key, { sending: false, result });
+      store.patch(key, { sending: false, sendId: null, result });
       forgetOldResponses(key);
+    },
+
+    /** Stops the send of a request. Its result then says it was cancelled. */
+    async cancel(key) {
+      const sendId = tabs.get(key)?.sendId;
+      if (!sendId) return;
+      try {
+        await api.requests.cancel(sendId);
+      } catch {
+        // It has finished already, or the backend is gone: either way the send ends by itself.
+      }
     },
   };
 

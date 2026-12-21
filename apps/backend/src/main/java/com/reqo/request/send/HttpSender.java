@@ -3,6 +3,7 @@ package com.reqo.request.send;
 import com.reqo.request.send.SendResult.Header;
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -10,7 +11,12 @@ import java.net.http.HttpTimeoutException;
 import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -23,32 +29,148 @@ import org.springframework.stereotype.Component;
 class HttpSender {
 
     static final int MAX_BODY_BYTES = 5 * 1024 * 1024;
+    static final int MAX_REDIRECTS = 10;
+
+    /** Headers that carry credentials. They are dropped when a redirect leads to another origin. */
+    private static final Set<String> CREDENTIAL_HEADERS = Set.of("authorization", "proxy-authorization", "cookie");
 
     private final HttpClient client;
     private final Duration timeout;
+    private final Map<String, Exchange> running = new ConcurrentHashMap<>();
 
     HttpSender(HttpClient client, SendProperties properties) {
         this.client = client;
         this.timeout = properties.timeout();
     }
 
-    SendResult.Response send(HttpRequest request) {
+    /**
+     * @param sendId        names the exchange so that {@link #cancel} can stop it, or null
+     * @param timeoutLimit  the limit for the whole exchange, redirects included, or null for the default
+     * @param secretHeader  another header that carries a credential, such as an API key's, or null
+     */
+    /** A response, and the address that gave it, which differs from the request's after a redirect. */
+    record Answer(SendResult.Response response, URI url) {}
+
+    Answer send(HttpRequest request, String sendId, boolean followRedirects, Duration timeoutLimit,
+            String secretHeader) {
+        Duration limit = timeoutLimit == null ? timeout : timeoutLimit;
+        Exchange exchange = new Exchange();
+        if (sendId != null && running.putIfAbsent(sendId, exchange) != null) {
+            throw new SendException("ALREADY_SENDING", "This request is already being sent.");
+        }
         long started = System.nanoTime();
+        long deadline = started + limit.toNanos();
+        try {
+            HttpRequest current = request;
+            for (int hop = 0; ; hop++) {
+                HttpResponse<CappedBody> response = exchange(current, exchange, deadline, limit);
+                URI next = followRedirects ? redirectTarget(response) : null;
+                if (next == null) {
+                    return new Answer(toResponse(response, (System.nanoTime() - started) / 1_000_000), current.uri());
+                }
+                if (hop == MAX_REDIRECTS) {
+                    throw new SendException("TOO_MANY_REDIRECTS",
+                            "The server redirected more than " + MAX_REDIRECTS + " times.");
+                }
+                current = redirect(current, response.statusCode(), next, secretHeader);
+            }
+        } finally {
+            if (sendId != null) {
+                running.remove(sendId, exchange);
+            }
+        }
+    }
+
+    /** Stops an exchange that is still waiting. Returns whether there was one. */
+    boolean cancel(String sendId) {
+        Exchange exchange = running.get(sendId);
+        if (exchange == null) {
+            return false;
+        }
+        exchange.cancel();
+        return true;
+    }
+
+    private HttpResponse<CappedBody> exchange(HttpRequest request, Exchange exchange, long deadline, Duration limit) {
         CompletableFuture<HttpResponse<CappedBody>> pending =
                 client.sendAsync(request, info -> CappedBody.subscriber(MAX_BODY_BYTES));
+        if (!exchange.start(pending)) {
+            throw cancelled();
+        }
         try {
-            HttpResponse<CappedBody> response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-            return toResponse(response, (System.nanoTime() - started) / 1_000_000);
+            long left = deadline - System.nanoTime();
+            if (left <= 0) {
+                throw new TimeoutException();
+            }
+            return pending.get(left, TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             pending.cancel(true);
-            throw timedOut();
+            throw timedOut(limit);
+        } catch (CancellationException e) {
+            throw cancelled();
         } catch (InterruptedException e) {
             pending.cancel(true);
             Thread.currentThread().interrupt();
-            throw new SendException("CANCELLED", "The request was cancelled.");
+            throw cancelled();
         } catch (ExecutionException e) {
-            throw explain(e.getCause(), request);
+            if (exchange.cancelled()) {
+                throw cancelled();
+            }
+            throw explain(e.getCause(), request, limit);
         }
+    }
+
+    /** Where a redirect leads, or null when the response is not one that can be followed. */
+    private static URI redirectTarget(HttpResponse<CappedBody> response) {
+        int status = response.statusCode();
+        if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308) {
+            return null;
+        }
+        String location = response.headers().firstValue("Location").orElse(null);
+        if (location == null || location.isBlank()) {
+            return null;
+        }
+        try {
+            URI target = response.uri().resolve(location.strip());
+            String scheme = target.getScheme() == null ? "" : target.getScheme().toLowerCase(Locale.ROOT);
+            if (!scheme.equals("http") && !scheme.equals("https")) {
+                throw new SendException("INVALID_REDIRECT", "The server redirected to " + location + ", which is not "
+                        + "an http or https address.");
+            }
+            return target;
+        } catch (IllegalArgumentException e) {
+            throw new SendException("INVALID_REDIRECT", "The server redirected to an address that is not valid: "
+                    + location);
+        }
+    }
+
+    /**
+     * The request for the next hop. As browsers do, 303, and 301 or 302 after a POST, become a GET without a body.
+     * Credentials go only to the same origin, and never from https down to http.
+     */
+    private static HttpRequest redirect(HttpRequest previous, int status, URI next, String secretHeader) {
+        boolean sameOrigin = origin(previous.uri()).equals(origin(next));
+        boolean downgrade = "https".equalsIgnoreCase(previous.uri().getScheme())
+                && "http".equalsIgnoreCase(next.getScheme());
+        boolean keepCredentials = sameOrigin && !downgrade;
+        boolean toGet = status == 303 || ((status == 301 || status == 302) && previous.method().equals("POST"));
+        HttpRequest.Builder builder = HttpRequest.newBuilder(previous, (name, value) -> {
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (toGet && (lower.equals("content-type") || lower.equals("content-length"))) {
+                return false;
+            }
+            return keepCredentials || !(CREDENTIAL_HEADERS.contains(lower) || lower.equalsIgnoreCase(secretHeader));
+        }).uri(next);
+        if (toGet) {
+            builder.method(previous.method().equals("HEAD") ? "HEAD" : "GET", HttpRequest.BodyPublishers.noBody());
+        }
+        return builder.build();
+    }
+
+    private static String origin(URI uri) {
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        int port = uri.getPort() != -1 ? uri.getPort() : scheme.equals("https") ? 443 : 80;
+        return scheme + "://" + (uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT)) + ":" + port;
     }
 
     private static SendResult.Response toResponse(HttpResponse<CappedBody> response, long durationMs) {
@@ -62,10 +184,10 @@ class HttpSender {
                 contentType, BodyDecoder.decode(body, contentType), body.truncated(), body.bytes().length, durationMs);
     }
 
-    private SendException explain(Throwable cause, HttpRequest request) {
+    private SendException explain(Throwable cause, HttpRequest request, Duration limit) {
         String host = request.uri().getAuthority();
         if (cause instanceof HttpTimeoutException) {
-            return timedOut();
+            return timedOut(limit);
         }
         if (hasCause(cause, UnresolvedAddressException.class)) {
             return new SendException("HOST_NOT_FOUND", "The host " + request.uri().getHost() + " could not be found.");
@@ -83,8 +205,14 @@ class HttpSender {
         throw new IllegalStateException("Unexpected failure while sending a request", cause);
     }
 
-    private SendException timedOut() {
-        return new SendException("TIMEOUT", "No complete response arrived within " + timeout.toSeconds() + " seconds.");
+    private static SendException timedOut(Duration limit) {
+        long seconds = limit.toSeconds();
+        return new SendException("TIMEOUT", "No complete response arrived within " + seconds
+                + (seconds == 1 ? " second." : " seconds."));
+    }
+
+    private static SendException cancelled() {
+        return new SendException("CANCELLED", "The request was cancelled.");
     }
 
     private static boolean hasCause(Throwable error, Class<? extends Throwable> type) {
@@ -94,5 +222,32 @@ class HttpSender {
             }
         }
         return false;
+    }
+
+    /** One send, which a cancel can stop between hops as well as while waiting. */
+    private static final class Exchange {
+
+        private CompletableFuture<?> pending;
+        private boolean cancelled;
+
+        synchronized boolean start(CompletableFuture<?> next) {
+            if (cancelled) {
+                next.cancel(true);
+                return false;
+            }
+            pending = next;
+            return true;
+        }
+
+        synchronized void cancel() {
+            cancelled = true;
+            if (pending != null) {
+                pending.cancel(true);
+            }
+        }
+
+        synchronized boolean cancelled() {
+            return cancelled;
+        }
     }
 }

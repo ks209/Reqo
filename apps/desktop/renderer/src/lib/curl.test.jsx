@@ -100,12 +100,16 @@ describe('parseCurl', () => {
 
   it('names what it cannot carry over', () => {
     expect(parseCurl('curl -L -k --cert me.pem -F file=@a.png -d @body.json http://x.test').notes).toEqual([
-      '-L (redirects are shown, not followed)',
       '-k (certificates are always checked)',
       '--cert',
       'the file in form field file',
       'the body from the file body.json',
     ]);
+  });
+
+  it('follows redirects and keeps a time limit, as curl does', () => {
+    expect(parsed('curl -sL --max-time 2.5 http://x.test').options).toEqual({ followRedirects: true, timeoutSeconds: 3 });
+    expect(parseCurl('curl -m 9999 http://x.test').notes).toEqual(['--max-time 9999']);
   });
 
   it('explains unusable commands', () => {
@@ -162,6 +166,7 @@ describe('generateCurl', () => {
       body: body({ type: 'MULTIPART', fields: [on('a', '@not a file'), on('b', 'x=y')] }),
     }),
     get: define({ method: 'GET', url: 'https://x.test/a', body: body({ type: 'TEXT', text: 'odd' }), headers: [on('Content-Type', 'text/csv')] }),
+    redirects: define({ method: 'GET', url: 'https://x.test/a', options: { followRedirects: true, timeoutSeconds: 12 } }),
   };
 
   describe.each(SHELLS.map(([shell]) => shell))('for %s', (shell) => {

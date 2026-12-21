@@ -42,6 +42,10 @@ The app opens on an empty request. Enter a URL and press Ctrl+Enter. No project 
   command for Bash, Command Prompt or PowerShell 7. Parts that cannot be imported, such as files, are listed.
 - **Open requests** are listed in the sidebar. Closing an unsaved one asks for a project and collection to keep it in.
   Closing the window asks about all unsaved ones in one question. Empty requests are never asked about.
+- **Checks** on the Checks tab run on every response, such as "status equals 200" or "$.id exists". The result shows
+  beside the status. A workflow step that sends the request fails when one of its checks fails.
+- **Options** (the slider icon) turn on following redirects, up to 10, and set a time limit of 1 to 300 seconds. On a
+  redirect to another host, credentials are left out. While a request waits, Esc or the Cancel button stops it.
 - **Environments** belong to a project and hold variables such as `baseUrl`. Mark tokens and passwords as secret.
   Write `{{baseUrl}}` anywhere in the URL, parameters, headers, credentials or body, or copy it with the button next to
   the variable.
@@ -115,8 +119,7 @@ Captured calls are kept in memory only, the latest 1,000. See [the library's REA
 
 ## Limits of the API client
 
-Not supported yet: file uploads, following redirects (the 3xx response is shown), custom timeouts (the limit is
-30 seconds), cancelling a request, compressed responses that you request with `Accept-Encoding`, and setting headers
+Not supported yet: file uploads, compressed responses that you request with `Accept-Encoding`, and setting headers
 the HTTP client controls, such as `Host`. Responses are cut off at 5 MB, and only the
 latest 30 stay in memory. Requests that are not saved are gone once the app closes.
 

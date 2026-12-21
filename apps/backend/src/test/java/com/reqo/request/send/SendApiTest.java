@@ -15,8 +15,10 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -149,6 +151,108 @@ class SendApiTest extends ApiTest {
     }
 
     @Test
+    void followsRedirectsWhenAskedAndKeepsCredentialsOnTheSameOrigin() throws Exception {
+        redirect("/moved", 302, base + "/echo");
+
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/moved\",\"auth\":{\"type\":\"BEARER\",\"token\":\"t\"},"
+                + "\"options\":{\"followRedirects\":true}}")
+                .andExpect(jsonPath("$.response.status").value(201))
+                .andExpect(jsonPath("$.url").value(base + "/echo"));
+        assertThat(received.headers().getFirst("Authorization")).isEqualTo("Bearer t");
+    }
+
+    @Test
+    void dropsCredentialsWhenARedirectLeavesTheOrigin() throws Exception {
+        // localhost and 127.0.0.1 are different origins, though the same server.
+        redirect("/away", 307, base.replace("127.0.0.1", "localhost") + "/echo");
+
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/away\",\"options\":{\"followRedirects\":true},"
+                + "\"headers\":[{\"name\":\"Cookie\",\"value\":\"s=1\",\"enabled\":true},"
+                + "{\"name\":\"X-Plain\",\"value\":\"kept\",\"enabled\":true}],"
+                + "\"auth\":{\"type\":\"API_KEY\",\"keyName\":\"X-Key\",\"keyValue\":\"k\"}}")
+                .andExpect(jsonPath("$.response.status").value(201));
+        assertThat(received.headers().getFirst("X-Key")).isNull();
+        assertThat(received.headers().getFirst("Cookie")).isNull();
+        assertThat(received.headers().getFirst("X-Plain")).isEqualTo("kept");
+    }
+
+    @Test
+    void turnsAPostIntoAGetAfterA303AndKeepsItAfterA307() throws Exception {
+        redirect("/see-other", 303, base + "/echo");
+        redirect("/temporary", 307, base + "/echo");
+        String body = ",\"body\":{\"type\":\"TEXT\",\"text\":\"hi\"},\"options\":{\"followRedirects\":true}}";
+
+        send("null", "{\"method\":\"POST\",\"url\":\"" + base + "/see-other\"" + body);
+        assertThat(received.method()).isEqualTo("GET");
+        assertThat(received.body()).isEmpty();
+
+        send("null", "{\"method\":\"POST\",\"url\":\"" + base + "/temporary\"" + body);
+        assertThat(received.method()).isEqualTo("POST");
+        assertThat(received.body()).isEqualTo("hi");
+    }
+
+    @Test
+    void stopsFollowingAfterTenRedirects() throws Exception {
+        redirect("/loop", 302, base + "/loop");
+
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/loop\",\"options\":{\"followRedirects\":true}}")
+                .andExpect(jsonPath("$.error.code").value("TOO_MANY_REDIRECTS"));
+    }
+
+    @Test
+    void usesTheTimeoutOfTheRequest() throws Exception {
+        stall("/slow");
+
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/slow\",\"options\":{\"timeoutSeconds\":1}}")
+                .andExpect(jsonPath("$.error.code").value("TIMEOUT"))
+                .andExpect(jsonPath("$.error.message", containsString("1 second.")));
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/slow\",\"options\":{\"timeoutSeconds\":0}}")
+                .andExpect(status().isBadRequest());
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/slow\",\"options\":{\"timeoutSeconds\":301}}")
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void cancelsASendThatIsWaiting() throws Exception {
+        stall("/never");
+        CompletableFuture<String> pending = CompletableFuture.supplyAsync(() -> {
+            try {
+                return call(POST, "/api/requests/send", "{\"environmentId\":null,\"sendId\":\"send-1\",\"definition\":"
+                        + "{\"method\":\"GET\",\"url\":\"" + base + "/never\",\"options\":{\"timeoutSeconds\":20}}}")
+                        .andReturn().getResponse().getContentAsString();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }, executor);
+        for (int tries = 0; tries < 50 && !pending.isDone(); tries++) {
+            call(POST, "/api/requests/send/send-1/cancel").andExpect(status().isNoContent());
+            Thread.sleep(100);
+        }
+        assertThat(pending.get(5, TimeUnit.SECONDS)).contains("\"code\":\"CANCELLED\"");
+        call(POST, "/api/requests/send/not%20valid/cancel").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void runsTheChecksOfTheRequest() throws Exception {
+        String environment = createdId("/api/projects/" + newProject() + "/environments",
+                "{\"name\":\"Local\",\"variables\":[{\"name\":\"created\",\"value\":\"201\",\"secret\":false}]}");
+
+        send('"' + environment + '"', "{\"method\":\"GET\",\"url\":\"" + base + "/echo\",\"checks\":["
+                + "{\"source\":\"STATUS\",\"operator\":\"EQUALS\",\"expected\":\"{{created}}\"},"
+                + "{\"source\":\"BODY\",\"path\":\"$.id\",\"operator\":\"EXISTS\"},"
+                + "{\"source\":\"HEADER\",\"path\":\"Content-Type\",\"operator\":\"CONTAINS\",\"expected\":\"xml\"},"
+                + "{\"source\":\"BODY\",\"path\":\"id\",\"operator\":\"EXISTS\"}]}")
+                .andExpect(jsonPath("$.checks.length()").value(4))
+                .andExpect(jsonPath("$.checks[0].description").value("Status equals 201"))
+                .andExpect(jsonPath("$.checks[0].passed").value(true))
+                .andExpect(jsonPath("$.checks[1].passed").value(true))
+                .andExpect(jsonPath("$.checks[2].passed").value(false))
+                .andExpect(jsonPath("$.checks[2].actual").value("application/json"))
+                .andExpect(jsonPath("$.checks[3].passed").value(false))
+                .andExpect(jsonPath("$.checks[3].description", containsString("Start the path with $")));
+    }
+
+    @Test
     void marksBinaryBodiesAndDecodesDeclaredCharsets() throws Exception {
         respond("/image", 200, "image/png", new byte[] {(byte) 0x89, 'P', 'N', 'G', 0, 1});
         respond("/latin", 200, "text/plain; charset=ISO-8859-1", "é".getBytes(StandardCharsets.ISO_8859_1));
@@ -215,6 +319,25 @@ class SendApiTest extends ApiTest {
 
     private String get(String path) {
         return "{\"method\":\"GET\",\"url\":\"" + base + path + "\"}";
+    }
+
+    private void redirect(String path, int status, String location) {
+        server.createContext(path, exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().set("Location", location);
+            exchange.sendResponseHeaders(status, -1);
+            exchange.close();
+        });
+    }
+
+    private void stall(String path) {
+        server.createContext(path, exchange -> {
+            try {
+                Thread.sleep(30_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
     }
 
     private void respond(String path, int status, String contentType, byte[] body) {

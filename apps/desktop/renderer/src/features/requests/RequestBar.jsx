@@ -5,14 +5,15 @@ import { cn } from '@/lib/utils';
 import { METHOD_COLORS, METHODS } from './definition';
 
 /** The method, URL and Send button. Pasting a cURL command into the URL imports it. */
-export function RequestBar({ definition, sending, disabled, onChange, onSend, onPasteCurl, urlRef }) {
+export function RequestBar({ definition, sending, disabled, onChange, onSend, onCancel, onPasteCurl, urlRef }) {
   const set = (changes) => onChange({ ...definition, ...changes });
   return (
     <form
       className="flex shrink-0 items-center gap-2 px-3 pb-3"
       onSubmit={(event) => {
         event.preventDefault();
-        onSend();
+        if (sending) onCancel?.();
+        else onSend();
       }}
     >
       <div className="flex h-10 min-w-0 flex-1 items-center rounded-lg border border-input bg-field focus-within:border-ring">
@@ -48,9 +49,15 @@ export function RequestBar({ definition, sending, disabled, onChange, onSend, on
           }}
         />
       </div>
-      <Button type="submit" className="h-10 w-24 rounded-lg" disabled={disabled || sending} title="Send (Ctrl+Enter)">
-        {sending ? 'Sending…' : 'Send'}
-      </Button>
+      {sending && onCancel ? (
+        <Button type="submit" variant="outline" className="h-10 w-24 rounded-lg" title="Cancel (Esc)">
+          Cancel
+        </Button>
+      ) : (
+        <Button type="submit" className="h-10 w-24 rounded-lg" disabled={disabled || sending} title="Send (Ctrl+Enter)">
+          {sending ? 'Sending…' : 'Send'}
+        </Button>
+      )}
     </form>
   );
 }

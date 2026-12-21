@@ -71,7 +71,9 @@ export function generateCurl(definition, shell = 'bash', resolve = (text) => tex
   const first = [command];
   if (method === 'HEAD' && data.length === 0) first.push('-I');
   else if (method !== implied) first.push('-X', method);
+  if (definition.options?.followRedirects) first.push('-L');
   first.push(quote(buildUrl(resolve(definition.url), params)));
+  if (definition.options?.timeoutSeconds) options.push(['--max-time', String(definition.options.timeoutSeconds)]);
 
   return [first.join(' '), ...[...options, ...data].map(([name, value]) => `${name} ${quote(value)}`)].join(newLine);
 }
