@@ -370,6 +370,25 @@ class CaptureApiTest extends ApiTest {
     }
 
     @Test
+    void keepsWholeImagesToShowAndNothingElse() {
+        java.util.function.BiFunction<String, CapturedCall.Body, String> image = (type, body) ->
+                new CapturedCall.Message("GET", "https://x.test/a.png", 0, 0, null, null, 200, null, null, body, null)
+                        .toCall(1, "App").responseImage();
+        assertThat(image.apply("png", new CapturedCall.Body("image/png", null, 7, false, "iVBORwABAg=="))).isEqualTo("iVBORwABAg==");
+        assertThat(image.apply("jpeg", new CapturedCall.Body("IMAGE/JPEG; q=1", null, 7, false, "iVBORwABAg=="))).isEqualTo("iVBORwABAg==");
+        assertThat(image.apply("cut", new CapturedCall.Body("image/png", null, 9, true, "iVBORwABAg=="))).isNull();
+        assertThat(image.apply("html", new CapturedCall.Body("text/html", null, 7, false, "iVBORwABAg=="))).isNull();
+        assertThat(image.apply("svg", new CapturedCall.Body("image/svg+xml", null, 7, false, "iVBORwABAg=="))).isNull();
+        assertThat(image.apply("odd", new CapturedCall.Body("image/png", null, 7, false, "\"><script>"))).isNull();
+        assertThat(image.apply("old", new CapturedCall.Body("image/png", null, 7, false))).isNull();
+        CapturedCall withRequestImage = new CapturedCall.Message("POST", "https://x.test", 0, 0, null,
+                new CapturedCall.Body("image/png", null, 7, false, "iVBORwABAg=="), null, null, null, null, "offline")
+                .toCall(2, "App");
+        assertThat(withRequestImage.requestBody().base64()).isNull();
+        assertThat(withRequestImage.responseImage()).isNull();
+    }
+
+    @Test
     void forgetsTheOldestCallsFirst() {
         CaptureStore full = new CaptureStore();
         String body = "x".repeat(CaptureStore.MAX_SIZE / 10);

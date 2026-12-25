@@ -37,9 +37,14 @@ public final class SampleApp {
                     .post(RequestBody.create("{\"user\":\"demo\",\"password\":\"not-a-real-one\"}", JSON)));
             call(client, new Request.Builder().url(base + "/v1/orders?page=" + i).header("Authorization", "Bearer sample-token"));
             call(client, new Request.Builder().url(base + "/v1/missing/" + i).delete());
+            call(client, new Request.Builder().url(base + "/v1/avatar.png"));
             Thread.sleep(2000);
         }
     }
+
+    /** A picture of one pixel, for the inspector to show. */
+    private static final byte[] AVATAR = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
 
     private static OkHttpClient client(HeldCertificate certificate, String pairingCode) {
         HandshakeCertificates trusted =
@@ -54,7 +59,8 @@ public final class SampleApp {
 
     private static void call(OkHttpClient client, Request.Builder request) {
         try (Response response = client.newCall(request.build()).execute()) {
-            System.out.println(response.code() + " " + response.body().string());
+            boolean image = "image/png".equals(response.header("Content-Type"));
+            System.out.println(response.code() + " " + (image ? response.body().bytes().length + " bytes" : response.body().string()));
         } catch (IOException e) {
             System.out.println("failed " + e);
         }
@@ -69,6 +75,9 @@ public final class SampleApp {
                 MockResponse response = new MockResponse().setHeader("Content-Type", "application/json");
                 if (request.getPath().startsWith("/v1/login")) {
                     return response.setHeader("Set-Cookie", "session=sample").setBody("{\"token\":\"sample-token\"}");
+                }
+                if (request.getPath().startsWith("/v1/avatar.png")) {
+                    return new MockResponse().setHeader("Content-Type", "image/png").setBody(new okio.Buffer().write(AVATAR));
                 }
                 if (request.getPath().startsWith("/v1/orders")) {
                     return response.setBody("{\"orders\":[{\"id\":1,\"item\":\"tea\"},{\"id\":2,\"item\":\"cake\"}]}");

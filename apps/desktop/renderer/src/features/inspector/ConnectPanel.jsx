@@ -1,13 +1,51 @@
-import { Smartphone } from 'lucide-react';
+import { Smartphone, Usb } from 'lucide-react';
 import { useState } from 'react';
 import { CopyButton } from '@/components/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { api } from '@/services/api';
 import { QrCode } from './QrCode';
 
 const VERSION = 'v0.4.0';
 const REPOSITORY = `maven("https://jitpack.io")`;
 const LIBRARY = `implementation("com.github.ks209:Reqo:${VERSION}")`;
+
+/**
+ * Runs adb for every phone and emulator on USB, and says how each went. With `pair`, it also opens the pairing screen
+ * there, so the person only taps Pair.
+ */
+function UsbSetup({ label, pair = false }) {
+  const [state, setState] = useState({ busy: false, devices: null, error: null });
+  const run = async () => {
+    setState({ busy: true, devices: null, error: null });
+    try {
+      setState({ busy: false, devices: await api.capture.connectUsb(pair), error: null });
+    } catch (cause) {
+      setState({ busy: false, devices: null, error: cause.message });
+    }
+  };
+  return (
+    <div className="space-y-1.5">
+      <Button variant="outline" disabled={state.busy} onClick={run}>
+        <Usb /> {state.busy ? 'Connecting…' : label}
+      </Button>
+      {state.error && (
+        <p role="alert" className="text-destructive">
+          {state.error}
+        </p>
+      )}
+      {state.devices && (
+        <ul aria-label={`${label}: result`} className="space-y-0.5">
+          {state.devices.map((device) => (
+            <li key={device.serial} className={device.connected ? 'text-success' : 'text-destructive'}>
+              {device.name}: {device.connected ? (pair ? 'Tap Pair on it.' : 'Connected. Open the app.') : device.problem}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /**
  * Pairs and connects apps on phones. Capture must be on, as there is no pairing link otherwise.
@@ -42,8 +80,10 @@ export function ConnectPanel({ capture }) {
         ) : (
           <>
             <p className="text-muted-foreground">
-              Tick Wi-Fi above to connect without a cable. Over USB, or with an emulator, run this command and open the app:
+              Tick Wi-Fi above to connect without a cable. Over USB, or with an emulator, connect here, or run the command,
+              then open the app:
             </p>
+            <UsbSetup label="Connect over USB" />
             <Code name="the command" code={`adb reverse tcp:${port} tcp:${port}`} />
           </>
         )}
@@ -64,7 +104,9 @@ export function ConnectPanel({ capture }) {
         <details>
           <summary className="cursor-pointer text-muted-foreground">The camera does not open the link?</summary>
           <div className="mt-2 space-y-2 text-muted-foreground">
-            <p>Scan it with Google Lens, or connect the phone over USB and run:</p>
+            <p>Scan it with Google Lens, or connect the phone over USB or start an emulator, and pair it here:</p>
+            <UsbSetup label="Pair over USB" pair />
+            <p>Or run:</p>
             <Code name="the pairing command" code={`adb shell "am start -a android.intent.action.VIEW -d '${pairingLink}'"`} />
           </div>
         </details>

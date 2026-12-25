@@ -313,6 +313,37 @@ describe('Network inspector', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Copy as cURL' }));
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("curl 'https://api.test/items/1?a=1'"));
     expect(await screen.findByText('Copied the cURL command')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy as Retrofit' }));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('    @GET("items/1?a=1")\n    @Headers("Authorization: Bearer abc")'));
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy as OkHttp' }));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('.url("https://api.test/items/1?a=1")'));
+  });
+
+  it('shows an image the app received', async () => {
+    const image = call(1, { responseImage: 'iVBORw0KGgo=' });
+    image.response = { ...image.response, contentType: 'image/png', body: null };
+    await start({ captured: [image, call(2, { response: { ...image.response } })] });
+    await waitFor(() => expect(calls()).toHaveLength(2));
+    await user.click(calls()[1]); // the newest first
+    expect(await screen.findByRole('img', { name: 'Response image' })).toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo=');
+    // An image the phone library did not send, as older versions do not, is described.
+    await user.click(calls()[0]);
+    expect(await screen.findByText('The body is binary (image/png) and cannot be shown as text.')).toBeInTheDocument();
+  });
+
+  it('connects phones and emulators on USB in one click', async () => {
+    const bridge = await start();
+    await user.click(screen.getByRole('button', { name: 'Connect over USB' }));
+    const result = await screen.findByRole('list', { name: 'Connect over USB: result' });
+    expect(result).toHaveTextContent('Emulator: Connected. Open the app.');
+    expect(result).toHaveTextContent('ZY22: Allow USB debugging on the phone, then try again.');
+    expect(bridge.capture.connectUsb).toHaveBeenLastCalledWith(false);
+    bridge.capture.connectUsb.mockResolvedValueOnce({ ok: false, error: { message: 'adb was not found.' } });
+    await user.click(screen.getByRole('button', { name: 'Pair over USB' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('adb was not found.');
+    expect(bridge.capture.connectUsb).toHaveBeenLastCalledWith(true);
   });
 
   it('shows why a call failed, with its request', async () => {

@@ -12,6 +12,7 @@ import { formatSize, ResponsePanel, statusColor } from '@/features/requests/Resp
 import { useShortcuts } from '@/hooks/useShortcuts';
 import { useStoredState } from '@/hooks/useStoredState';
 import { generateCurl, SHELLS } from '@/lib/curl-generate';
+import { generateSnippet } from '@/lib/snippets';
 import { cn } from '@/lib/utils';
 import { api } from '@/services/api';
 import { CallTree } from './CallTree';
@@ -477,6 +478,12 @@ function CallDetails({ summary, onOpenRequest }) {
               <DropdownMenuItem onSelect={() => copy('the cURL command', generateCurl(capturedRequest(call).definition, shell))}>
                 Copy as cURL
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => copy('the OkHttp code', generateSnippet(capturedRequest(call).definition, 'okhttp'))}>
+                Copy as OkHttp
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => copy('the Retrofit code', generateSnippet(capturedRequest(call).definition, 'retrofit'))}>
+                Copy as Retrofit
+              </DropdownMenuItem>
               {response?.body ? (
                 <DropdownMenuItem onSelect={() => copy('the response body', response.body)}>Copy response body</DropdownMenuItem>
               ) : null}
@@ -503,7 +510,11 @@ function CallDetails({ summary, onOpenRequest }) {
         )}
         {call && (
           <ResponsePanel
-            result={{ url: null, response: call.response, error: call.error && { message: call.error } }}
+            result={{
+              url: null,
+              response: call.response && { ...call.response, image: call.responseImage ?? null },
+              error: call.error && { message: call.error },
+            }}
             request={{ headers: call.requestHeaders, body: call.requestBody }}
           />
         )}

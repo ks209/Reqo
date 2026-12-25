@@ -151,7 +151,13 @@ connect by a click, and USB works too. Testers need only the app's debug APK: no
 - Show the calls as a list, or as a tree by host and endpoint, where ids in paths are grouped as `{id}`.
 - **Pause** freezes the list while capture goes on, to read without it moving. **Clear** (Ctrl+K) empties it.
 - **Open as request** puts a call into the API client to edit or send it, and **Save request** keeps it in a collection.
-- Copy a call's URL, response body or cURL command, and export the calls shown as a HAR file, with or without credentials.
+- Copy a call's URL, response body, cURL command, or Kotlin code for OkHttp or Retrofit, and export the calls shown as
+  a HAR file, with or without credentials.
+- Images the app receives are shown, up to 256 KB each. This needs the library's next release; earlier versions send
+  no image data, and their images are described instead.
+- **Connect over USB** runs `adb reverse` for every phone and emulator on USB, and **Pair over USB** also opens the
+  pairing screen on them, so the tester only taps Pair. Reqo looks for adb where Android Studio puts it
+  (`ANDROID_HOME`, `ANDROID_SDK_ROOT` or the usual SDK folder), then on the PATH.
 
 Apps add the library with one dependency from JitPack, `com.github.ks209:Reqo`, for every build type. It works with
 OkHttp, Retrofit and Volley.

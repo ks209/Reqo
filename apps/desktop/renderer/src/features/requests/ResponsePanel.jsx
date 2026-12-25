@@ -127,7 +127,7 @@ function Parts({ url, response, request, checks, previous }) {
       {response && (
         <>
           <TabsContent value="body" className="flex flex-col overflow-hidden">
-            <Body label="Response body" view={view} text={response.body} contentType={response.contentType} truncated={response.truncated} empty="The response has no body." />
+            <Body label="Response body" view={view} text={response.body} image={response.image} contentType={response.contentType} truncated={response.truncated} empty="The response has no body." />
           </TabsContent>
           <TabsContent value="headers">
             <HeaderTable headers={response.headers} hideCredentials={Boolean(request)} />
@@ -195,10 +195,16 @@ function CheckList({ checks }) {
   );
 }
 
-/** @param text null when the body is binary */
-function Body({ label, view, text, contentType, truncated, empty }) {
+/**
+ * @param text  null when the body is binary
+ * @param image the body as base64 when it is a whole image, as the Inspector gets them
+ */
+function Body({ label, view, text, image, contentType, truncated, empty }) {
   const formatted = useMemo(() => (text === null ? null : formatJson(text)), [text]);
   const tree = useMemo(() => (view === 'tree' && formatted !== null ? parseJsonTree(text) : null), [view, formatted, text]);
+  if (text === null && image) {
+    return <ImageBody base64={image} contentType={contentType} />;
+  }
   if (text === null) {
     return (
       <p className="p-4 text-muted-foreground">
@@ -225,6 +231,26 @@ function Body({ label, view, text, contentType, truncated, empty }) {
         )}
       </div>
     </>
+  );
+}
+
+function ImageBody({ base64, contentType }) {
+  const [size, setSize] = useState(null);
+  const type = contentType.split(';')[0].trim().toLowerCase();
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-start gap-2 overflow-auto p-4">
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {type}
+        {size && ` · ${size.width} × ${size.height}`}
+      </p>
+      {/* A checkerboard behind it shows where the image is transparent. */}
+      <img
+        alt="Response image"
+        src={`data:${type};base64,${base64}`}
+        onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+        className="max-w-full rounded border bg-[repeating-conic-gradient(var(--color-muted)_0_25%,transparent_0_50%)] bg-[length:16px_16px] [image-rendering:auto]"
+      />
+    </div>
   );
 }
 

@@ -9,6 +9,7 @@ const { createFastStart } = require('./fast-start');
 const { createChosenFiles } = require('./chosen-files');
 const { createHandlers, registerIpc } = require('./ipc');
 const { createTransfer } = require('./project-folder');
+const { connectOverUsb } = require('./adb');
 const { SCHEME, ORIGIN, createRendererHandler } = require('./renderer-protocol');
 
 // Development overrides are ignored in an installed app.
@@ -111,7 +112,7 @@ function launch() {
     }
   });
   agent = createAgent();
-  registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin: rendererOrigin, saveFile, agent, files: chosenFiles, transfer });
+  registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin: rendererOrigin, saveFile, agent, files: chosenFiles, transfer, usb: { connect: (state) => connectOverUsb(state) } });
 
   createWindow();
   backend.start();

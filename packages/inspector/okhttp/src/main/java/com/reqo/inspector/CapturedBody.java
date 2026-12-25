@@ -54,9 +54,14 @@ final class CapturedBody {
     synchronized void writeTo(Json json) {
         json.beginObject();
         json.field("contentType", type == null ? null : type.toString());
-        json.field("text", text());
+        String text = text();
+        json.field("text", text);
         json.field("sizeBytes", size);
         json.field("truncated", size > copy.size());
+        // A whole image, for Reqo to show. Newer versions of Reqo read it, and older ones leave it.
+        if (text == null && !encoded && size == copy.size() && type != null && "image".equals(type.type())) {
+            json.field("base64", copy.snapshot().base64());
+        }
         json.endObject();
     }
 

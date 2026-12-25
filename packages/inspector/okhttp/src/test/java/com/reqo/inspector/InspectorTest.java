@@ -178,11 +178,17 @@ public class InspectorTest {
         char[] chars = new char[CapturedBody.MAX_BYTES];
         java.util.Arrays.fill(chars, '\u00e9'); // two bytes each, and the cut falls between characters or inside one
         String large = "x" + new String(chars);
+        api.enqueue(new MockResponse().setHeader("Content-Type", "image/png").setBody(new okio.Buffer().write(image)));
         api.enqueue(new MockResponse().setBody(new okio.Buffer().write(image)));
         api.enqueue(new MockResponse().setBody(large));
 
         assertEquals(7, app.newCall(request("/image").build()).execute().body().bytes().length);
-        assertContains(nextMessage(), "\"text\":null,\"sizeBytes\":7");
+        assertContains(nextMessage(), "\"text\":null,\"sizeBytes\":7,\"truncated\":false,\"base64\":\"iVBORwABAg==\"");
+        // Binary that is not an image is left out.
+        assertEquals(7, app.newCall(request("/binary").build()).execute().body().bytes().length);
+        String binary = nextMessage();
+        assertContains(binary, "\"text\":null,\"sizeBytes\":7");
+        assertEquals(-1, binary.indexOf("base64"));
         assertEquals(large, app.newCall(request("/large").build()).execute().body().string());
         String message = nextMessage();
         assertContains(message, "\"sizeBytes\":" + (2 * chars.length + 1) + ",\"truncated\":true");

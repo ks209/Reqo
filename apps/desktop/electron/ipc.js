@@ -15,10 +15,11 @@ const SEND_GRACE_MS = 10_000;
  * @param agent         AI assistants' access: { state(), setEnabled(enabled) }
  * @param files         the files the user picked to upload: { choose(), check(definition) } (see chosen-files.js)
  * @param transfer      the folder and file pickers for importing and exporting (see project-folder.js)
+ * @param usb           sets up phones on USB with adb: { connect({ port, pairingLink }) } (see adb.js)
  */
-function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile, agent, files, transfer }) {
+function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile, agent, files, transfer, usb }) {
   const handlers = {
-    ...createHandlers(backend, nativeTheme, saveFile, files, transfer),
+    ...createHandlers(backend, nativeTheme, saveFile, files, transfer, usb),
     'agent:state': () => agent.state(),
     'agent:set-enabled': (enabled) => agent.setEnabled(enabled === true),
   };
@@ -55,6 +56,13 @@ const NO_TRANSFER = {
   },
 };
 
+/** Without adb, no phone is set up. */
+const NO_USB = {
+  connect: async () => {
+    throw new Error('Phones can be set up only in the app.');
+  },
+};
+
 /**
  * A channel the main process answers itself, such as one with a dialog. The page reads every answer as
  * { ok, data } or { ok, error }, as backend calls give, so this wraps the value, and turns a failure into an error the
@@ -78,7 +86,7 @@ async function dataOf(pending) {
 }
 
 /** One fixed backend call per channel. Ids are checked because they become part of a path. */
-function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES, transfer = NO_TRANSFER) {
+function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES, transfer = NO_TRANSFER, usb = NO_USB) {
   const inProject = (projectId, resource) => `/api/projects/${id(projectId)}/${resource}`;
   return {
     'backend:status': () => backend.status,
@@ -202,6 +210,11 @@ function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES, transf
     'capture:state': (after) => backend.request('GET', `/api/capture?after=${count(after)}`),
     'capture:change': (wanted) =>
       backend.request('PUT', '/api/capture', { running: wanted?.running === true, wifi: wanted?.wifi === true }),
+    // Runs adb for every phone and emulator on USB: forwards the capture port, and with pair, opens the pairing link.
+    'capture:connect-usb': local(async (pair) => {
+      const state = await dataOf(backend.request('GET', `/api/capture?after=${Number.MAX_SAFE_INTEGER}`));
+      return usb.connect({ port: state.port, pairingLink: pair === true ? state.pairingLink : null });
+    }),
     'capture:reset-pairing': () => backend.request('POST', '/api/capture/pairing'),
     'capture:use-code': (code) => backend.request('PUT', '/api/capture/pairing', { code: text(code) }),
     'capture:connect-address': (address) => backend.request('POST', '/api/capture/phones', { address: text(address) }),

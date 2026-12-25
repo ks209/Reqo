@@ -38,5 +38,5 @@ export const api = {
     state: () => window.reqo.agent.state(),
     setEnabled: (enabled) => window.reqo.agent.setEnabled(enabled),
   },
-  capture: wrap('capture', ['state', 'change', 'resetPairing', 'useCode', 'connectAddress', 'connectPhone', 'disconnectPhone', 'call', 'clear', 'calls', 'export']),
+  capture: wrap('capture', ['state', 'change', 'resetPairing', 'connectUsb', 'useCode', 'connectAddress', 'connectPhone', 'disconnectPhone', 'call', 'clear', 'calls', 'export']),
 };

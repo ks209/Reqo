@@ -133,12 +133,12 @@ describe('IPC', () => {
     const { handlers, backend } = register();
     // Without pickers, as for AI assistants, nothing is read or written.
     expect(await handlers['transfer:importProject'](trusted)).toMatchObject({ ok: false, error: { message: 'Projects can be imported only in the app.' } });
+    backend.request.mockResolvedValueOnce({ ok: true, data: { port: 47321, pairingLink: null } });
+    expect(await handlers['capture:connect-usb'](trusted, true)).toMatchObject({ ok: false, error: { message: 'Phones can be set up only in the app.' } });
     expect(await handlers['transfer:importApi'](trusted, 'a/../b')).toMatchObject({ ok: false, error: { message: expect.stringContaining('Invalid id') } });
     // A backend failure reaches the page as it came, with its fields.
     backend.request.mockResolvedValueOnce({ ok: false, error: { code: 'NOT_FOUND', message: 'Run not found.', fields: null } });
     expect(await handlers['runs:report'](trusted, '00000000-0000-0000-0000-000000000002', 'HTML')).toEqual({ ok: false, error: { code: 'NOT_FOUND', message: 'Run not found.', fields: null } });
-    backend.request.mockClear();
-    expect(backend.request).not.toHaveBeenCalled();
   });
 
   it('saves a run report only where the user picks', async () => {

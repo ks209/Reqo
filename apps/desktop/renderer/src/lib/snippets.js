@@ -12,6 +12,7 @@ export const LANGUAGES = [
   ['python', 'Python requests'],
   ['java', 'Java HttpClient'],
   ['okhttp', 'Kotlin OkHttp'],
+  ['retrofit', 'Kotlin Retrofit'],
 ];
 
 /**
@@ -189,28 +190,10 @@ const WRITERS = {
 
   okhttp({ method, url, headers, body }) {
     const lines = ['val client = OkHttpClient()'];
-    let requestBody = method === 'GET' || method === 'HEAD' ? 'null' : 'ByteArray(0).toRequestBody(null)';
-    const type = headers.find(({ name }) => name.toLowerCase() === 'content-type')?.value;
+    const built = okhttpBody(body, headers);
+    lines.push(...built.lines);
+    const requestBody = built.expression ?? (method === 'GET' || method === 'HEAD' ? 'null' : 'ByteArray(0).toRequestBody(null)');
     const rest = headers.filter(({ name }) => name.toLowerCase() !== 'content-type' || body?.kind !== 'text');
-    if (body?.kind === 'text') {
-      requestBody = `${kotlin(body.text)}.toRequestBody(${type ? `${kotlin(type)}.toMediaType()` : 'null'})`;
-    }
-    if (body?.kind === 'form') {
-      lines.push('val body = FormBody.Builder()', ...body.fields.map(({ name, value }) => `    .add(${kotlin(name)}, ${kotlin(value)})`), '    .build()');
-      requestBody = 'body';
-    }
-    if (body?.kind === 'multipart') {
-      lines.push(
-        'val body = MultipartBody.Builder().setType(MultipartBody.FORM)',
-        ...body.fields.map(({ name, value, file }) =>
-          file
-            ? `    .addFormDataPart(${kotlin(name)}, ${kotlin(fileName(value))}, File(${kotlin(value)}).asRequestBody())`
-            : `    .addFormDataPart(${kotlin(name)}, ${kotlin(value)})`,
-        ),
-        '    .build()',
-      );
-      requestBody = 'body';
-    }
     lines.push(
       'val request = Request.Builder()',
       `    .url(${kotlin(url)})`,
@@ -223,4 +206,66 @@ const WRITERS = {
     );
     return lines.join('\n');
   },
+
+  /** An interface method for the call, then the code that makes Retrofit and calls it. */
+  retrofit({ method, url, headers, body }) {
+    const built = okhttpBody(body, headers);
+    const fixed = headers.filter(({ name }) => name.toLowerCase() !== 'content-type' || body?.kind !== 'text');
+    // A path with braces would read as Retrofit path parameters, so such a URL is passed whole with @Url.
+    const parts = /^(https?:\/\/[^/?#]+)\/?([^{}]*)$/.exec(url);
+    const bodiless = ['GET', 'HEAD', 'DELETE', 'OPTIONS'];
+    const usual = [...bodiless, 'POST', 'PUT', 'PATCH'];
+    const hasBody = built.expression !== null || !bodiless.includes(method);
+    const path = parts ? kotlin(parts[2]) : null;
+    const annotation =
+      usual.includes(method) && !(hasBody && bodiless.includes(method))
+        ? `@${method}${path ? `(${path})` : ''}`
+        : `@HTTP(method = ${kotlin(method)}${path ? `, path = ${path}` : ''}, hasBody = ${hasBody})`;
+    const parameters = [...(parts ? [] : ['@Url url: String']), ...(hasBody ? ['@Body body: RequestBody'] : [])];
+    const argumentsOfCall = [
+      ...(parts ? [] : [kotlin(url)]),
+      ...(hasBody ? [built.expression ?? 'ByteArray(0).toRequestBody(null)'] : []),
+    ];
+    return [
+      'interface Api {',
+      `    ${annotation}`,
+      ...(fixed.length ? [`    @Headers(${fixed.map(({ name, value }) => kotlin(`${name}: ${value}`)).join(', ')})`] : []),
+      `    suspend fun call(${parameters.join(', ')}): Response<ResponseBody>`,
+      '}',
+      '',
+      `val api = Retrofit.Builder().baseUrl(${kotlin(parts ? `${parts[1]}/` : 'https://example.com/')}).build().create(Api::class.java)`,
+      ...built.lines,
+      `val response = api.call(${argumentsOfCall.join(', ')})`,
+      'println("${response.code()} ${response.body()?.string()}")',
+    ].join('\n');
+  },
 };
+
+/** The OkHttp request body: the lines that build it, and what to pass, or null when there is none. */
+function okhttpBody(body, headers) {
+  const type = headers.find(({ name }) => name.toLowerCase() === 'content-type')?.value;
+  if (body?.kind === 'text') {
+    return { lines: [], expression: `${kotlin(body.text)}.toRequestBody(${type ? `${kotlin(type)}.toMediaType()` : 'null'})` };
+  }
+  if (body?.kind === 'form') {
+    return {
+      lines: ['val body = FormBody.Builder()', ...body.fields.map(({ name, value }) => `    .add(${kotlin(name)}, ${kotlin(value)})`), '    .build()'],
+      expression: 'body',
+    };
+  }
+  if (body?.kind === 'multipart') {
+    return {
+      lines: [
+        'val body = MultipartBody.Builder().setType(MultipartBody.FORM)',
+        ...body.fields.map(({ name, value, file }) =>
+          file
+            ? `    .addFormDataPart(${kotlin(name)}, ${kotlin(fileName(value))}, File(${kotlin(value)}).asRequestBody())`
+            : `    .addFormDataPart(${kotlin(name)}, ${kotlin(value)})`,
+        ),
+        '    .build()',
+      ],
+      expression: 'body',
+    };
+  }
+  return { lines: [], expression: null };
+}

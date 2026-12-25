@@ -106,6 +106,7 @@ contextBridge.exposeInMainWorld('reqo', {
     state: operation('capture:state'),
     change: operation('capture:change'),
     resetPairing: operation('capture:reset-pairing'),
+    connectUsb: operation('capture:connect-usb'),
     useCode: operation('capture:use-code'),
     connectAddress: operation('capture:connect-address'),
     connectPhone: operation('capture:connect-phone'),

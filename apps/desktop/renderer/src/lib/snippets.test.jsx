@@ -63,6 +63,28 @@ describe('code snippets', () => {
     }
   });
 
+  it('writes a Retrofit interface method and the call to it', () => {
+    expect(generateSnippet(JSON_POST, 'retrofit', resolve)).toBe(
+      [
+        'interface Api {',
+        '    @POST("orders?dry%20run=a%26b")',
+        '    @Headers("X-Note: it\'s \\"here\\" \\$HOME", "Authorization: Bearer t0k")',
+        '    suspend fun call(@Body body: RequestBody): Response<ResponseBody>',
+        '}',
+        '',
+        'val api = Retrofit.Builder().baseUrl("https://x.test/").build().create(Api::class.java)',
+        'val response = api.call("{\\"item\\":\\"tea\\"}".toRequestBody("application/json".toMediaType()))',
+        'println("${response.code()} ${response.body()?.string()}")',
+      ].join('\n'),
+    );
+    // Without a full address, or with a DELETE body, it says what Retrofit needs.
+    const withVariables = generateSnippet(define({ method: 'DELETE', url: '{{base}}/a', body: { ...BLANK_DEFINITION.body, type: 'TEXT', text: 'x' } }), 'retrofit');
+    expect(withVariables).toContain('@HTTP(method = "DELETE", hasBody = true)');
+    expect(withVariables).toContain('suspend fun call(@Url url: String, @Body body: RequestBody)');
+    expect(withVariables).toContain('api.call("{{base}}/a", "x".toRequestBody(');
+    expect(generateSnippet(define({ url: 'https://x.test' }), 'retrofit')).toContain('    @GET("")\n    suspend fun call(): Response<ResponseBody>');
+  });
+
   it('escapes text for each language', () => {
     expect(generateSnippet(JSON_POST, 'fetch', resolve)).toContain('"X-Note": "it\'s \\"here\\" $HOME"');
     expect(generateSnippet(JSON_POST, 'okhttp', resolve)).toContain('"it\'s \\"here\\" \\$HOME"');

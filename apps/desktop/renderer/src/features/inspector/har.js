@@ -35,7 +35,7 @@ export function toHar(calls, { leaveOutCredentials = false } = {}) {
         content: {
           size: response?.sizeBytes ?? 0,
           mimeType: response?.contentType ?? '',
-          ...(response?.body ? { text: response.body } : {}),
+          ...(response?.body ? { text: response.body } : call.responseImage ? { text: call.responseImage, encoding: 'base64' } : {}),
         },
         redirectURL: '',
         headersSize: -1,
