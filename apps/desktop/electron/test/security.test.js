@@ -14,13 +14,15 @@ describe('IPC', () => {
     const handlers = {};
     const backend = { status: { state: 'ready' }, restart: vi.fn(), request: vi.fn(async () => ({ ok: true })) };
     const nativeTheme = { themeSource: 'system' };
+    const saveFile = vi.fn(async () => true);
     registerIpc({
       ipcMain: { handle: (channel, handler) => (handlers[channel] = handler) },
       backend,
       nativeTheme,
       allowedOrigin: ORIGIN,
+      saveFile,
     });
-    return { handlers, backend, nativeTheme };
+    return { handlers, backend, nativeTheme, saveFile };
   }
 
   it('exposes exactly the operations offered by the preload script', async () => {
@@ -106,18 +108,33 @@ describe('IPC', () => {
       keepGoing: false,
       resetMocks: false,
       seed: null,
+      iterations: null,
+      data: '',
     });
-    await handlers['runs:start'](trusted, workflowId, null, { keepGoing: 'yes', resetMocks: true, seed: 42, extra: 1 });
+    await handlers['runs:start'](trusted, workflowId, null, { keepGoing: 'yes', resetMocks: true, seed: 42, iterations: 3, data: 'a\n1', extra: 1 });
     expect(backend.request).toHaveBeenLastCalledWith('POST', `/api/workflows/${workflowId}/runs`, {
       environmentId: null,
       keepGoing: false,
       resetMocks: true,
       seed: 42,
+      iterations: 3,
+      data: 'a\n1',
     });
     expect(() => handlers['runs:start'](trusted, workflowId, null, { seed: 1.5 })).toThrow('Invalid seed');
+    expect(() => handlers['runs:start'](trusted, workflowId, null, { iterations: 0 })).toThrow('Invalid iterations');
+    expect(() => handlers['runs:start'](trusted, workflowId, null, { data: {} })).toThrow('Invalid data');
+    await expect(handlers['runs:report'](trusted, workflowId, 'PDF')).rejects.toThrow('Invalid report format');
     for (const channel of ['runs:get', 'runs:cancel', 'runs:delete', 'history:get', 'history:delete']) {
       expect(() => handlers[channel](trusted, 'a/../b')).toThrow('Invalid id');
     }
+  });
+
+  it('saves a run report only where the user picks', async () => {
+    const { handlers, backend, saveFile } = register();
+    backend.request.mockResolvedValueOnce({ name: 'Sign-in-20261225-101010.xml', content: '<testsuites/>' });
+    await expect(handlers['runs:report'](trusted, '00000000-0000-0000-0000-000000000002', 'JUNIT')).resolves.toBe(true);
+    expect(backend.request).toHaveBeenCalledWith('GET', '/api/runs/00000000-0000-0000-0000-000000000002/report?format=JUNIT');
+    expect(saveFile).toHaveBeenCalledWith(expect.objectContaining({ defaultName: 'Sign-in-20261225-101010.xml', content: '<testsuites/>' }));
   });
 
   it('forwards only known mock fields, and only plain scenario ids', async () => {

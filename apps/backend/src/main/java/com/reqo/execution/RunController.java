@@ -1,5 +1,6 @@
 package com.reqo.execution;
 
+import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -7,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -22,7 +24,7 @@ class RunController {
     /** Starts a run and returns at once. Ask for the run to follow it. */
     @PostMapping("/api/workflows/{workflowId}/runs")
     @ResponseStatus(HttpStatus.CREATED)
-    RunResponse start(@PathVariable String workflowId, @RequestBody(required = false) RunInput input) {
+    RunResponse start(@PathVariable String workflowId, @RequestBody(required = false) @Valid RunInput input) {
         return service.start(workflowId, input);
     }
 
@@ -41,6 +43,12 @@ class RunController {
     @GetMapping("/api/runs/{id}")
     RunResponse get(@PathVariable String id) {
         return service.get(id);
+    }
+
+    /** The run as JUnit XML or a page, with a file name to suggest. Only for a run that has ended. */
+    @GetMapping("/api/runs/{id}/report")
+    RunReports.Report report(@PathVariable String id, @RequestParam RunReports.Format format) {
+        return service.report(id, format);
     }
 
     @PostMapping("/api/runs/{id}/cancel")

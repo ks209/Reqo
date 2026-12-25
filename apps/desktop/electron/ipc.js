@@ -140,7 +140,7 @@ function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES) {
       backend.request('GET', `/api/mocks/${id(mockId)}/peek?path=${encodeURIComponent(text(path))}`),
     'mocks:clear-log': (mockId) => backend.request('DELETE', `/api/mocks/${id(mockId)}/log`),
 
-    // options: { keepGoing, resetMocks, seed }, all optional.
+    // options: { keepGoing, resetMocks, seed, iterations, data }, all optional.
     'runs:start': (workflowId, environmentId, options) =>
       backend.request('POST', `/api/workflows/${id(workflowId)}/runs`, {
         environmentId: optionalId(environmentId),
@@ -151,6 +151,17 @@ function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES) {
     'runs:cancel': (runId) => backend.request('POST', `/api/runs/${id(runId)}/cancel`),
     'runs:delete': (runId) => backend.request('DELETE', `/api/runs/${id(runId)}`),
     'runs:clear': (projectId) => backend.request('DELETE', inProject(projectId, 'runs')),
+    // Saves a run that has ended as JUnit XML or an HTML page, where the user picks. Gives whether it was saved.
+    'runs:report': async (runId, format) => {
+      if (format !== 'JUNIT' && format !== 'HTML') throw new Error('Invalid report format.');
+      const report = await backend.request('GET', `/api/runs/${id(runId)}/report?format=${format}`);
+      return saveFile({
+        title: 'Save a report',
+        defaultName: report.name,
+        filters: format === 'JUNIT' ? [{ name: 'JUnit XML', extensions: ['xml'] }] : [{ name: 'Web page', extensions: ['html'] }],
+        content: report.content,
+      });
+    },
 
     'capture:state': (after) => backend.request('GET', `/api/capture?after=${count(after)}`),
     'capture:change': (wanted) =>
@@ -212,7 +223,17 @@ function sendId(value) {
 function runOptions(options) {
   const seed = options?.seed;
   if (seed != null && !Number.isSafeInteger(seed)) throw new Error('Invalid seed.');
-  return { keepGoing: options?.keepGoing === true, resetMocks: options?.resetMocks === true, seed: seed ?? null };
+  const iterations = options?.iterations;
+  if (iterations != null && !(Number.isInteger(iterations) && iterations >= 1 && iterations <= 1000)) throw new Error('Invalid iterations.');
+  const data = options?.data ?? '';
+  if (typeof data !== 'string' || data.length > 1_000_000) throw new Error('Invalid data.');
+  return {
+    keepGoing: options?.keepGoing === true,
+    resetMocks: options?.resetMocks === true,
+    seed: seed ?? null,
+    iterations: iterations ?? null,
+    data,
+  };
 }
 
 function sendTimeoutMs(definition) {

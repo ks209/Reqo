@@ -148,6 +148,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A short account of a run, as people read it in Reqo. */
 export function describeRun(run) {
   const lines = [`Run ${run.id} of “${run.workflowName}”: ${run.status}. ${run.message ?? ''}`.trim()];
+  if (run.iterations?.length) {
+    lines.push(
+      `Iterations: ${run.iterations.map(({ number, status }) => `${number} ${status}`).join(', ')}. The steps below are of the first failed one, or the last.`,
+    );
+  }
   for (const step of run.steps ?? []) {
     const response = step.response ? ` → ${step.response.status} ${step.response.reason ?? ''}`.trimEnd() : '';
     lines.push(`- ${step.status} ${step.name || step.type}${response}${step.message ? `: ${step.message}` : ''}`);
@@ -325,9 +330,21 @@ export function defineTools(call, { pollMs = 500 } = {}) {
         keepGoing: z.boolean().default(false).describe('Run the steps that do not depend on a failed one, to see every failure.'),
         resetMocks: z.boolean().default(false).describe('Put the running mock servers of the project back to their starting data first.'),
         seed: z.number().int().nullish().describe('Makes {{$randomEmail}} and the other made-up values repeat from run to run.'),
+        iterations: z.number().int().min(1).max(1000).nullish().describe('How many times to run it, when there is no data.'),
+        data: z
+          .string()
+          .max(1_000_000)
+          .default('')
+          .describe('Rows to run it once each: CSV with a header line, or a JSON array of objects. Each column is a {{variable}}.'),
       },
-      run: async ({ workflowId, environmentId, waitSeconds, keepGoing, resetMocks, seed }) => {
-        let run = await call('runs:start', workflowId, environmentId ?? null, { keepGoing, resetMocks, seed: seed ?? null });
+      run: async ({ workflowId, environmentId, waitSeconds, keepGoing, resetMocks, seed, iterations, data }) => {
+        let run = await call('runs:start', workflowId, environmentId ?? null, {
+          keepGoing,
+          resetMocks,
+          seed: seed ?? null,
+          iterations: iterations ?? null,
+          data,
+        });
         const until = Date.now() + waitSeconds * 1000;
         while (run.status === 'RUNNING' && Date.now() < until) {
           await sleep(pollMs);

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
-import { RunView, StatusIcon } from '@/features/runs/RunView';
+import { IteratedRunView, ReportButton } from '@/features/runs/IteratedRunView';
+import { StatusIcon } from '@/features/runs/RunView';
 import { formatDuration, runDuration } from '@/features/runs/runFormat';
 import { readRunOptions, RunOptions } from '@/features/runs/RunOptions';
 import { useRun } from '@/features/runs/useRun';
@@ -21,6 +22,8 @@ import { STEP_TYPES } from './stepTypes';
 const NODE_TYPES = { step: StepNode };
 const centred = ({ x, y }) => ({ x: x - STEP_WIDTH / 2, y: y - STEP_HEIGHT / 2 });
 const FIT = { maxZoom: 1, padding: '40px' };
+/** Data tables for runs, by workflow. User data, so kept in memory until the app closes, never stored. */
+const RUN_DATA = new Map();
 
 export function WorkflowEditor(props) {
   return (
@@ -95,12 +98,20 @@ function Editor({ workflow, active, save, saverRef, workspace }) {
   const [storedRunOptions, storeRunOptions] = useStoredState(`reqo.run-options.${workflow.id}`);
   const runOptions = readRunOptions(storedRunOptions);
   const setRunOptions = (next) => storeRunOptions(JSON.stringify(next));
+  const [runData, setRunDataState] = useState(() => RUN_DATA.get(workflow.id) ?? '');
+  const setRunData = (text) => {
+    if (text) RUN_DATA.set(workflow.id, text);
+    else RUN_DATA.delete(workflow.id);
+    setRunDataState(text);
+  };
+  const [reportProblem, setReportProblem] = useState(null);
   const [runStepId, setRunStepId] = useState(null);
   const runStatuses = useMemo(() => new Map(run?.steps.map((step) => [step.nodeId, step.status])), [run]);
   const context = useMemo(() => ({ requests, problems: problemMap, runStatuses }), [requests, problemMap, runStatuses]);
   const startRun = () => {
     setRunStepId(null);
-    runner.start(workflow.id, environmentId || null, runOptions, async () => {
+    setReportProblem(null);
+    runner.start(workflow.id, environmentId || null, { ...runOptions, data: runData }, async () => {
       if (!(await autosave.flush())) return 'Save the workflow first: the last change was not saved.';
       return null;
     });
@@ -168,7 +179,7 @@ function Editor({ workflow, active, save, saverRef, workspace }) {
               ))}
             </Select>
           )}
-          <RunOptions options={runOptions} disabled={running} onChange={setRunOptions} />
+          <RunOptions options={runOptions} data={runData} disabled={running} onChange={setRunOptions} onDataChange={setRunData} />
           {running ? (
             <Button variant="outline" onClick={runner.stop}>
               <Square className="text-destructive" /> Stop
@@ -260,17 +271,19 @@ function Editor({ workflow, active, save, saverRef, workspace }) {
                       {' · '}
                       {formatDuration(runDuration(run))}
                     </span>
-                    {run.message && (
-                      <span className="min-w-0 truncate text-destructive" title={run.message}>
-                        {run.message}
+                    {(reportProblem ?? run.message) && (
+                      <span className="min-w-0 truncate text-destructive" title={reportProblem ?? run.message}>
+                        {reportProblem ?? run.message}
                       </span>
                     )}
-                    <Button variant="ghost" size="icon" className="ml-auto" title="Close the run. It stays in History." aria-label="Close the run" onClick={runner.close}>
+                    <span className="ml-auto" />
+                    <ReportButton run={run} onError={setReportProblem} />
+                    <Button variant="ghost" size="icon" title="Close the run. It stays in History." aria-label="Close the run" onClick={runner.close}>
                       <X />
                     </Button>
                   </div>
                   <div className="min-h-0 flex-1">
-                    <RunView run={run} selectedId={runStepId ?? undefined} onSelect={setRunStepId} />
+                    <IteratedRunView run={run} selectedId={runStepId ?? undefined} onSelect={setRunStepId} />
                   </div>
                 </section>
               </Panel>

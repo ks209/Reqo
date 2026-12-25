@@ -236,6 +236,61 @@ class RunApiTest extends ApiTest {
         assertThat(other).matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12} [0-9]+");
     }
 
+    @Test
+    void runsOnceForEveryRowOfDataAndReportsEachIteration() throws Exception {
+        String me = request("Me", "{\"method\":\"GET\",\"url\":\"{{baseUrl}}/me\",\"headers\":[{\"name\":\"Authorization\",\"value\":\"Bearer {{token}}\",\"enabled\":true}]}");
+        save(String.join(",",
+                node("me", 0, "{\"type\":\"HTTP_REQUEST\",\"requestId\":\"" + me + "\"}"),
+                node("check", 100, "{\"type\":\"ASSERTION\",\"checks\":[{\"source\":\"STATUS\",\"operator\":\"EQUALS\",\"expected\":\"{{expected}}\"}]}")),
+                edge("me", "check"));
+        String data = "token,expected\nabc,200\nnope,200\n\"x,y\",401\n";
+        String run = startWith("{\"environmentId\":\"" + environment() + "\",\"data\":" + quoted(data) + "}");
+        String body = finished(run).andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.message").value("1 of 3 iterations failed. The first, 2: “Assertion” failed: 1 check failed."))
+                .andExpect(jsonPath("$.iterations", hasSize(3)))
+                .andExpect(jsonPath("$.iterations[0].status").value("PASSED"))
+                .andExpect(jsonPath("$.iterations[1].data.token").value("nope"))
+                .andExpect(jsonPath("$.iterations[2].data.token").value("x,y"))
+                .andExpect(jsonPath("$.iterations[2].status").value("PASSED"))
+                // A passed iteration that is not the last keeps no bodies; the failed one shown does.
+                .andExpect(jsonPath("$.iterations[0].steps[0].response.body").isEmpty())
+                .andExpect(jsonPath("$.steps[0].response.status").value(401))
+                .andExpect(jsonPath("$.steps[0].response.body").value("{}"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(body).doesNotContain("RUNNING");
+
+        String junit = JsonPath.read(call(GET, "/api/runs/" + run + "/report?format=JUNIT").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.content");
+        assertThat(junit).startsWith("<?xml").contains("<testsuites name=\"Sign in\" tests=\"6\" failures=\"1\"")
+                .contains("<testsuite name=\"Sign in #2 (token=nope, expected=200)\"")
+                .contains("<failure message=\"1 check failed.\">").contains("FAILED: Status equals 200 (found 401)");
+        String html = JsonPath.read(call(GET, "/api/runs/" + run + "/report?format=HTML")
+                .andExpect(jsonPath("$.name", org.hamcrest.Matchers.endsWith(".html")))
+                .andReturn().getResponse().getContentAsString(), "$.content");
+        assertThat(html).startsWith("<!DOCTYPE html>").contains("3 iterations, 1 failed.").contains("#3 (token=x,y, expected=401)")
+                .doesNotContain("<script");
+    }
+
+    @Test
+    void repeatsARunAndRefusesDataItCannotRead() throws Exception {
+        save(node("make", 0, "{\"type\":\"TRANSFORM\",\"variables\":[{\"name\":\"n\",\"value\":\"{{$randomInt}}\"}]}"), "");
+        finished(startWith("{\"iterations\":4}")).andExpect(jsonPath("$.status").value("PASSED"))
+                .andExpect(jsonPath("$.iterations", hasSize(4)))
+                .andExpect(jsonPath("$.iterations[3].number").value(4));
+        call(POST, "/api/workflows/" + workflow + "/runs", "{\"data\":\"a,b\\n1\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Line 2 of the CSV data has 1 values, not 2."));
+        call(POST, "/api/workflows/" + workflow + "/runs", "{\"data\":\"[1]\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_DATA"));
+        call(POST, "/api/workflows/" + workflow + "/runs", "{\"iterations\":0}").andExpect(status().isBadRequest());
+        finished(startWith("{\"data\":\"[{\\\"n\\\": 5, \\\"o\\\": {\\\"a\\\": 1}}]\"}"))
+                .andExpect(jsonPath("$.iterations[0].data.n").value("5"))
+                .andExpect(jsonPath("$.iterations[0].data.o").value("{\"a\":1}"));
+    }
+
+    private static String quoted(String text) {
+        return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\"";
+    }
+
     private String startWith(String input) throws Exception {
         return JsonPath.read(call(POST, "/api/workflows/" + workflow + "/runs", input).andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(), "$.id");

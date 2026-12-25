@@ -195,6 +195,7 @@ export function installWorkspaceBridge({
         return ok(run);
       }),
       cancel: vi.fn(async (id) => replace('runs', id, { status: 'CANCELLED', message: 'Stopped.' })),
+      report: vi.fn(async () => ok(true)),
       delete: vi.fn(async (id) => without('runs', id)),
       clear: vi.fn(async () => {
         state.runs = state.runs.filter(({ status }) => status === 'RUNNING');

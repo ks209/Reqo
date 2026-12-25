@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
@@ -83,7 +83,7 @@ describe('Workflows page', () => {
 
     const run = await screen.findByRole('region', { name: 'Run' });
     expect(await within(run).findByText('“Check” failed: 1 check failed.')).toBeInTheDocument();
-    expect(bridge.runs.start).toHaveBeenCalledWith('flow', 'local', { keepGoing: true, resetMocks: false, seed: 42 });
+    expect(bridge.runs.start).toHaveBeenCalledWith('flow', 'local', { keepGoing: true, resetMocks: false, seed: 42, iterations: null, data: '' });
     // The step that failed is shown first.
     expect(within(run).getByRole('table', { name: 'Checks' })).toHaveTextContent('Status equals 201');
     expect(within(run).getByRole('table', { name: 'Checks' })).toHaveTextContent('200');
@@ -95,6 +95,41 @@ describe('Workflows page', () => {
 
     await user.click(within(run).getByRole('button', { name: 'Close the run' }));
     expect(screen.queryByRole('region', { name: 'Run' })).not.toBeInTheDocument();
+  });
+
+  it('runs over a data table, shows each iteration and saves a report', async () => {
+    const bridge = await start(DATA);
+    bridge.state.finishRun = (run) => {
+      const passed = finishedRun(run);
+      return {
+        ...passed,
+        message: '1 of 2 iterations failed. The first, 2: “Check” failed.',
+        iterations: [
+          { number: 1, status: 'PASSED', message: null, data: { email: 'a@x.test' }, steps: passed.steps.slice(0, 1), variables: {} },
+          { number: 2, status: 'FAILED', message: '“Check” failed.', data: { email: 'b@x.test' }, steps: passed.steps, variables: {} },
+        ],
+      };
+    };
+    await openFlow();
+    await user.click(screen.getByRole('button', { name: 'Run options' }));
+    const options = within(await screen.findByRole('dialog', { name: 'Run options' }));
+    fireEvent.change(options.getByLabelText('Data'), { target: { value: 'email\na@x.test\nb@x.test' } });
+    expect(options.getByText('One run for each of the 2 rows, with its columns as variables.')).toBeInTheDocument();
+    expect(options.getByLabelText('Repeat')).toBeDisabled();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    const run = await screen.findByRole('region', { name: 'Run' });
+    expect(await within(run).findByText('1 of 2 failed')).toBeInTheDocument();
+    expect(bridge.runs.start).toHaveBeenCalledWith('flow', null, expect.objectContaining({ data: 'email\na@x.test\nb@x.test' }));
+    expect(within(run).getByRole('table', { name: 'Checks' })).toBeInTheDocument();
+    await user.click(within(run).getByRole('button', { name: 'Iteration 1, passed: email=a@x.test' }));
+    expect(within(run).queryByRole('table', { name: 'Checks' })).not.toBeInTheDocument();
+    expect(within(run).getByText('#1, bodies not kept')).toBeInTheDocument();
+
+    await user.click(within(run).getByRole('button', { name: 'Save a report' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'JUnit XML' }));
+    expect(bridge.runs.report).toHaveBeenCalledWith(expect.any(String), 'JUNIT');
   });
 
   it('runs with Ctrl+Enter, stops a run, and waits for problems to be fixed', async () => {

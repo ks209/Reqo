@@ -31,7 +31,7 @@ export const api = {
   environments: wrap('environments', ['list', 'create', 'update', 'delete']),
   workflows: wrap('workflows', ['list', 'get', 'create', 'update', 'delete']),
   mocks: wrap('mocks', ['list', 'get', 'create', 'update', 'delete', 'start', 'stop', 'scenario', 'reset', 'activity', 'peek', 'clearLog']),
-  runs: wrap('runs', ['start', 'list', 'get', 'cancel', 'delete', 'clear']),
+  runs: wrap('runs', ['start', 'list', 'get', 'cancel', 'delete', 'clear', 'report']),
   history: wrap('history', ['list', 'get', 'delete', 'clear']),
   agent: {
     state: () => window.reqo.agent.state(),

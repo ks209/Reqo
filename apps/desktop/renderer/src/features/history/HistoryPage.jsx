@@ -8,7 +8,8 @@ import { Input, Select } from '@/components/ui/input';
 import { BackendNotice } from '@/features/backend/BackendNotice';
 import { METHOD_COLORS, SHORT_METHODS } from '@/features/requests/definition';
 import { ResponsePanel, statusColor } from '@/features/requests/ResponsePanel';
-import { RunView, StatusIcon } from '@/features/runs/RunView';
+import { IteratedRunView, ReportButton } from '@/features/runs/IteratedRunView';
+import { StatusIcon } from '@/features/runs/RunView';
 import { formatDuration, formatWhen } from '@/features/runs/runFormat';
 import { useStoredState } from '@/hooks/useStoredState';
 import { cn } from '@/lib/utils';
@@ -458,6 +459,7 @@ function Runs({ ready, project }) {
                         {run.message ?? `Started ${formatWhen(run.startedAt)}`}
                       </p>
                     </div>
+                    <ReportButton run={run} onError={setError} />
                     <Button variant="ghost" size="icon" title="Delete the run" aria-label="Delete the run" disabled={run.status === 'RUNNING'} onClick={remove}>
                       <Trash2 />
                     </Button>
@@ -472,7 +474,7 @@ function Runs({ ready, project }) {
                     )}
                   </div>
                   <div className="min-h-0 flex-1">
-                    <RunView key={run.id} run={run} />
+                    <IteratedRunView key={run.id} run={run} />
                   </div>
                 </>
               ) : (

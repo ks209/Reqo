@@ -75,6 +75,12 @@ below the selected one and is connected to it. Select a step to change its setti
   run, and Stop ends it at once.
 - **Run options** (the slider icon beside Run): keep going after a failure, so the steps that do not depend on it
   still run; reset the project's running mock servers first; and a seed for made-up values.
+- **Repeat** a run up to 1000 times, or give it **data**: CSV with a header line, or a JSON array of objects, typed or
+  loaded from a file. It runs once for each row, with the row's columns as `{{variables}}` over the environment's. Every
+  iteration runs even when one fails, and small squares show each one. Passed iterations keep their responses' headers
+  but not their bodies, except the last. The data stays in memory until the app closes.
+- **Save a report** (the download icon on a finished run, in the editor or History) as JUnit XML for a CI tool, or as
+  an HTML page to share.
 - **Made-up values** work anywhere variables do: `{{$randomEmail}}`, `{{$randomFirstName}}`, `{{$randomLastName}}`,
   `{{$randomFullName}}`, `{{$randomUserName}}`, `{{$randomPhone}}`, `{{$randomInt}}` (0 to 1000), `{{$randomString}}`,
   `{{$randomBoolean}}`, `{{$uuid}}`, `{{$timestamp}}` and `{{$isoTimestamp}}`. Each use gives a new one. With a seed,

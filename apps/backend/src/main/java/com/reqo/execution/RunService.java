@@ -15,9 +15,11 @@ import com.reqo.workflow.WorkflowService;
 import java.net.CookieHandler;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
@@ -59,15 +61,33 @@ public class RunService {
 
     /** A run that is going on. */
     private static final class Live {
-        final WorkflowEngine engine;
         final RunResponse start;
+        /** How many iterations the run has; 1 for a plain run. */
+        final int total;
+        /** Whether it runs over data or repeats, so that it reports iterations. */
+        final boolean iterating;
+        final List<Iteration> done = new CopyOnWriteArrayList<>();
+        volatile WorkflowEngine engine;
         volatile WorkflowEngine.Progress progress = new WorkflowEngine.Progress(List.of(), Map.of());
+        volatile int number = 1;
+        volatile Map<String, String> row = Map.of();
+        volatile boolean stopped;
 
-        Live(WorkflowEngine engine, RunResponse start) {
-            this.engine = engine;
+        Live(RunResponse start, int total, boolean iterating) {
             this.start = start;
+            this.total = total;
+            this.iterating = iterating;
+        }
+
+        void stop() {
+            stopped = true;
+            WorkflowEngine current = engine;
+            if (current != null) {
+                current.stop();
+            }
         }
     }
+
 
     RunService(WorkflowRunRepository runs, WorkflowService workflows, ProjectService projects,
             RequestService requests, SendService sender, MockService mocks, JsonMapper json, Clock clock,
@@ -107,11 +127,19 @@ public class RunService {
         if (options.resetMocks()) {
             mocks.resetRunning(workflow.projectId());
         }
+        List<Map<String, String>> rows;
+        try {
+            rows = RunData.parse(options.data());
+        } catch (RunData.Invalid e) {
+            throw invalid("INVALID_DATA", e.getMessage());
+        }
+        int total = rows.isEmpty() ? (options.iterations() == null ? 1 : options.iterations()) : rows.size();
+        boolean iterating = !rows.isEmpty() || total > 1;
         Function<String, String> environment = sender.lookup(environmentId);
         Instant now = clock.instant();
         WorkflowRun run = transaction.execute(status -> {
             WorkflowRun created = runs.save(new WorkflowRun(workflow.id(), workflow.projectId(), workflow.name(),
-                    environmentId, workflow.nodes().size(), now));
+                    environmentId, workflow.nodes().size() * total, now));
             List<Instant> oldestKept = runs.findTimes(PageRequest.of(MAX_RUNS - 1, 1));
             if (!oldestKept.isEmpty()) {
                 runs.deleteStartedBefore(oldestKept.getFirst());
@@ -119,48 +147,125 @@ public class RunService {
             return created;
         });
         RunResponse start = new RunResponse(run.getId(), workflow.id(), workflow.projectId(), workflow.name(),
-                environmentId, RunStatus.RUNNING, null, List.of(), Map.of(), now, null);
-        Live[] holder = new Live[1];
-        CookieHandler cookies = CookieJars.newJar(); // shared by the steps of this run only
-        WorkflowEngine engine = new WorkflowEngine(workflow.nodes(), workflow.edges(), new WorkflowEngine.Services() {
-            @Override
-            public RequestResponse request(String requestId) {
-                return requests.get(requestId);
-            }
+                environmentId, RunStatus.RUNNING, null, List.of(), Map.of(), List.of(), now, null);
+        Live state = new Live(start, total, iterating);
+        // One sequence of made-up values for the whole run, so a seed repeats all of it.
+        WorkflowEngine.Options engineOptions = new WorkflowEngine.Options(options.keepGoing(),
+                options.seed() == null ? DynamicValues.unseeded() : DynamicValues.seeded(options.seed(), clock));
+        Function<Map<String, String>, WorkflowEngine> engines = row -> {
+            CookieHandler cookies = CookieJars.newJar(); // shared by the steps of one iteration only
+            Function<String, String> variables = row.isEmpty() ? environment
+                    : name -> row.containsKey(name) ? row.get(name) : environment.apply(name);
+            return new WorkflowEngine(workflow.nodes(), workflow.edges(), new WorkflowEngine.Services() {
+                @Override
+                public RequestResponse request(String requestId) {
+                    return requests.get(requestId);
+                }
 
-            @Override
-            public SendResult send(RequestDefinition definition,
-                    Function<String, String> lookup) {
-                return sender.send(definition, lookup, cookies);
-            }
-        }, environment, clock, progress -> holder[0].progress = progress, new WorkflowEngine.Options(options.keepGoing(),
-                options.seed() == null ? DynamicValues.unseeded() : DynamicValues.seeded(options.seed(), clock)));
-        holder[0] = new Live(engine, start);
-        live.put(run.getId(), holder[0]);
-        executor.execute(() -> execute(run.getId(), holder[0]));
+                @Override
+                public SendResult send(RequestDefinition definition, Function<String, String> lookup) {
+                    return sender.send(definition, lookup, cookies);
+                }
+            }, variables, clock, progress -> state.progress = progress, engineOptions);
+        };
+        state.engine = engines.apply(rows.isEmpty() ? Map.of() : rows.getFirst());
+        state.row = rows.isEmpty() ? Map.of() : rows.getFirst();
+        live.put(run.getId(), state);
+        executor.execute(() -> execute(run.getId(), state, rows, engines));
         return start;
     }
 
-    private void execute(String runId, Live state) {
-        WorkflowEngine.Outcome outcome;
+    /** What a run ended with, over all its iterations. */
+    private record End(RunStatus status, String message, List<StepResult> steps, Map<String, String> variables,
+            List<Iteration> iterations) {}
+
+    private void execute(String runId, Live state, List<Map<String, String>> rows,
+            Function<Map<String, String>, WorkflowEngine> engines) {
+        End end;
         try {
-            outcome = state.engine.run();
+            end = state.iterating ? iterate(state, rows, engines) : once(state.engine.run());
         } catch (RuntimeException e) {
             log.error("Workflow run {} failed unexpectedly", runId, e);
-            outcome = new WorkflowEngine.Outcome(RunStatus.FAILED, "Something went wrong. See the backend log.",
-                    state.progress.steps(), state.progress.variables());
+            end = new End(RunStatus.FAILED, "Something went wrong. See the backend log.", state.progress.steps(),
+                    state.progress.variables(), List.copyOf(state.done));
         }
-        WorkflowEngine.Outcome end = outcome;
+        End result = end;
+        List<StepResult> all = result.iterations().isEmpty() ? result.steps()
+                : result.iterations().stream().flatMap(iteration -> iteration.steps().stream()).toList();
         try {
-            transaction.executeWithoutResult(status -> runs.findById(runId).ifPresent(run -> run.finish(end.status(),
-                    end.message(), json.writeValueAsString(new StoredRun(end.steps(), end.variables())),
-                    count(end.steps(), StepResult.Status.PASSED), count(end.steps(), StepResult.Status.FAILED),
-                    clock.instant())));
+            transaction.executeWithoutResult(status -> runs.findById(runId).ifPresent(run -> run.finish(result.status(),
+                    result.message(), json.writeValueAsString(new StoredRun(result.steps(), result.variables(),
+                            result.iterations())),
+                    count(all, StepResult.Status.PASSED), count(all, StepResult.Status.FAILED), clock.instant())));
         } catch (RuntimeException e) {
             log.error("Could not store workflow run {}", runId, e);
         } finally {
             live.remove(runId);
         }
+    }
+
+    private static End once(WorkflowEngine.Outcome outcome) {
+        return new End(outcome.status(), outcome.message(), outcome.steps(), outcome.variables(), List.of());
+    }
+
+    /** Failed iterations keep their response bodies, up to this many. */
+    private static final int MAX_DETAILED_FAILURES = 20;
+
+    /**
+     * Runs every iteration, even after one fails, unless the run is stopped. The run shows the steps of the first
+     * failed iteration, or of the last one.
+     */
+    private End iterate(Live state, List<Map<String, String>> rows, Function<Map<String, String>, WorkflowEngine> engines) {
+        int detailedFailures = 0;
+        for (int number = 1; number <= state.total; number++) {
+            Map<String, String> row = rows.isEmpty() ? Map.of() : rows.get(number - 1);
+            if (number > 1) {
+                state.progress = new WorkflowEngine.Progress(List.of(), Map.of());
+                state.row = row;
+                state.number = number;
+                state.engine = engines.apply(row);
+            }
+            if (state.stopped) {
+                state.engine.stop();
+            }
+            WorkflowEngine.Outcome outcome = state.engine.run();
+            boolean detailed = outcome.status() == RunStatus.FAILED && detailedFailures++ < MAX_DETAILED_FAILURES;
+            if (!state.done.isEmpty() && state.done.getLast().status() == RunStatus.PASSED) {
+                Iteration last = state.done.removeLast();
+                state.done.add(new Iteration(last.number(), last.status(), last.message(), last.data(),
+                        slim(last.steps()), last.variables()));
+            }
+            state.done.add(new Iteration(number, outcome.status(), outcome.message(), row,
+                    detailed || outcome.status() != RunStatus.FAILED ? outcome.steps() : slim(outcome.steps()),
+                    outcome.variables()));
+            if (outcome.status() == RunStatus.CANCELLED) {
+                break;
+            }
+        }
+        List<Iteration> iterations = List.copyOf(state.done);
+        Iteration shown = iterations.stream().filter(iteration -> iteration.status() == RunStatus.FAILED).findFirst()
+                .orElse(iterations.getLast());
+        long failed = iterations.stream().filter(iteration -> iteration.status() == RunStatus.FAILED).count();
+        RunStatus status = iterations.getLast().status() == RunStatus.CANCELLED ? RunStatus.CANCELLED
+                : failed > 0 ? RunStatus.FAILED : RunStatus.PASSED;
+        String message = switch (status) {
+            case CANCELLED -> "Stopped in iteration " + iterations.getLast().number() + " of " + state.total + ".";
+            case FAILED -> failed + " of " + state.total + (state.total == 1 ? " iteration" : " iterations")
+                    + " failed. The first, " + shown.number() + ": " + shown.message();
+            default -> null;
+        };
+        return new End(status, message, shown.steps(), shown.variables(), iterations);
+    }
+
+    /** The steps without response bodies, which are most of their size. */
+    private static List<StepResult> slim(List<StepResult> steps) {
+        return steps.stream().map(step -> step.response() == null || step.response().body() == null ? step
+                : new StepResult(step.nodeId(), step.name(), step.type(), step.status(), step.message(),
+                        step.startedAt(), step.durationMs(), step.branch(), step.request(),
+                        new SendResult.Response(step.response().status(), step.response().reason(),
+                                step.response().headers(), step.response().contentType(), null, true,
+                                step.response().sizeBytes(), step.response().durationMs()),
+                        step.variables(), step.checks())).toList();
     }
 
     public List<RunSummary> list(String projectId) {
@@ -170,7 +275,8 @@ public class RunService {
             if (state == null) {
                 return summary;
             }
-            List<StepResult> steps = state.progress.steps();
+            List<StepResult> steps = new ArrayList<>(state.progress.steps());
+            state.done.forEach(iteration -> steps.addAll(iteration.steps()));
             return new RunSummary(summary.id(), summary.workflowId(), summary.workflowName(),
                     summary.environmentId(), RunStatus.RUNNING, null, summary.stepsTotal(),
                     count(steps, StepResult.Status.PASSED), count(steps, StepResult.Status.FAILED),
@@ -183,24 +289,37 @@ public class RunService {
         if (state != null) {
             RunResponse start = state.start;
             WorkflowEngine.Progress progress = state.progress;
+            List<Iteration> iterations = new ArrayList<>(state.done);
+            if (state.iterating && iterations.size() < state.number) {
+                iterations.add(new Iteration(state.number, RunStatus.RUNNING, null, state.row, List.of(), Map.of()));
+            }
             return new RunResponse(start.id(), start.workflowId(), start.projectId(), start.workflowName(),
                     start.environmentId(), RunStatus.RUNNING, null, progress.steps(), progress.variables(),
-                    start.startedAt(), null);
+                    List.copyOf(iterations), start.startedAt(), null);
         }
         WorkflowRun run = find(id);
         StoredRun stored = run.getStatus() == RunStatus.RUNNING || run.getSteps().equals("{}")
-                ? new StoredRun(List.of(), Map.of()) : json.readValue(run.getSteps(), StoredRun.class);
+                ? new StoredRun(List.of(), Map.of(), List.of()) : json.readValue(run.getSteps(), StoredRun.class);
         return new RunResponse(run.getId(), run.getWorkflowId(), run.getProjectId(), run.getWorkflowName(),
                 run.getEnvironmentId(), run.getStatus(), run.getMessage(),
                 stored.steps() == null ? List.of() : stored.steps(),
-                stored.variables() == null ? Map.of() : stored.variables(), run.getCreatedAt(), run.getFinishedAt());
+                stored.variables() == null ? Map.of() : stored.variables(),
+                stored.iterations() == null ? List.of() : stored.iterations(), run.getCreatedAt(), run.getFinishedAt());
+    }
+
+    RunReports.Report report(String id, RunReports.Format format) {
+        RunResponse run = get(id);
+        if (run.status() == RunStatus.RUNNING) {
+            throw problem("RUN_GOING_ON", "Wait for the run to end.");
+        }
+        return RunReports.of(run, format);
     }
 
     /** Asks a run to stop. One that has ended is left as it is. */
     public void cancel(String id) {
         Live state = live.get(id);
         if (state != null) {
-            state.engine.stop();
+            state.stop();
         } else {
             find(id);
         }
@@ -225,6 +344,12 @@ public class RunService {
 
     private static int count(List<StepResult> steps, StepResult.Status status) {
         return (int) steps.stream().filter(step -> step.status() == status).count();
+    }
+
+    private static ErrorResponseException invalid(String code, String message) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, message);
+        problem.setProperty("code", code);
+        return new ErrorResponseException(HttpStatus.BAD_REQUEST, problem, null);
     }
 
     private static ErrorResponseException problem(String code, String message) {

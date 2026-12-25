@@ -51,6 +51,17 @@ test('runs a workflow, and keeps it with the sent requests in History', async ({
   await expect(run.getByRole('table', { name: 'Variables at the end of the run' })).toContainText('abc');
   await page.screenshot({ path: testInfo.outputPath('workflow-run.png') });
 
+  // The same workflow over a data table: one iteration for each row.
+  await page.getByRole('button', { name: 'Run options' }).click();
+  await page.getByRole('dialog', { name: 'Run options' }).getByLabel('Data', { exact: true }).fill('user\nann\nbo\ncy');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(run.getByText('0 of 3 failed')).toBeVisible();
+  await expect(run.getByRole('list', { name: 'Iterations' }).getByRole('button')).toHaveCount(3);
+  await expect(run.getByRole('button', { name: 'Iteration 2, passed: user=bo' })).toBeVisible();
+  await expect(run.getByRole('button', { name: 'Save a report' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('workflow-iterations.png') });
+
   await openSection(page, 'History');
   await expect(page.getByRole('list', { name: 'Sent requests' })).toContainText('/login');
   await page.getByRole('list', { name: 'Sent requests' }).getByRole('button').first().click();
@@ -58,10 +69,10 @@ test('runs a workflow, and keeps it with the sent requests in History', async ({
   await page.screenshot({ path: testInfo.outputPath('history-requests.png') });
 
   await page.getByRole('tab', { name: 'Workflow runs' }).click();
-  await page.getByRole('list', { name: 'Runs' }).getByRole('button', { name: /Sign in/ }).click();
+  await page.getByRole('list', { name: 'Runs' }).getByRole('button', { name: /Sign in/ }).last().click();
   await expect(page.getByRole('list', { name: 'Run steps' })).toContainText('Check');
   await page.getByRole('button', { name: 'Run again' }).click();
-  await expect(page.getByRole('list', { name: 'Runs' }).getByRole('button')).toHaveCount(2);
+  await expect(page.getByRole('list', { name: 'Runs' }).getByRole('button')).toHaveCount(3);
   await page.screenshot({ path: testInfo.outputPath('history-runs.png') });
   await app.close();
 });

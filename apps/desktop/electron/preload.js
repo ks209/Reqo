@@ -95,6 +95,7 @@ contextBridge.exposeInMainWorld('reqo', {
     cancel: operation('runs:cancel'),
     delete: operation('runs:delete'),
     clear: operation('runs:clear'),
+    report: operation('runs:report'),
   },
   capture: {
     state: operation('capture:state'),
