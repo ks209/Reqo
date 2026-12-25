@@ -266,6 +266,7 @@ export function ClientPage({
                   ready={ready}
                   collectionName={collectionOf(data, tab)?.name}
                   variables={environment?.variables ?? NONE}
+                  environmentId={environment?.id ?? null}
                   onChange={(changes) => store.patch(tab.key, changes)}
                   onSave={saveTab}
                   onSend={sendTab}
@@ -360,6 +361,7 @@ function RequestView({
   ready,
   collectionName,
   variables,
+  environmentId,
   onChange,
   onSave,
   onSend,
@@ -451,6 +453,7 @@ function RequestView({
                 definition={definition}
                 part={tab.part}
                 variables={variables}
+                environmentId={environmentId}
                 onChange={changeDefinition}
                 onPartChange={(part) => onChange({ part })}
               />
@@ -460,7 +463,7 @@ function RequestView({
             <>
               <ResizeHandle className={cn('bg-border', below ? 'h-px' : 'w-px')} />
               <Panel id="response" minSize={below ? 130 : 260}>
-                <ResponsePanel sending={tab.sending} result={tab.result} onCancel={onCancel} />
+                <ResponsePanel sending={tab.sending} result={tab.result} previous={tab.previous} onCancel={onCancel} />
               </Panel>
             </>
           )}

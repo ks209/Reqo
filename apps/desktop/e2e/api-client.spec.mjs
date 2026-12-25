@@ -81,8 +81,8 @@ test('tests a pasted cURL command at once, then asks where to keep it when the t
   await requestPart(page, 'Body').click();
   await page.screenshot({ path: testInfo.outputPath('quick-test.png') });
 
-  await requestPart(page, 'cURL').click();
-  await expect(page.getByLabel('cURL command')).toContainText(`--data-raw '{"item": "tea", "count": 2}'`);
+  await requestPart(page, 'Code').click();
+  await expect(page.getByLabel('Code to copy')).toContainText(`--data-raw '{"item": "tea", "count": 2}'`);
   const copied = await copiedBy(app, async () => {
     await page.getByRole('button', { name: 'Copy' }).click();
     await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
@@ -202,6 +202,17 @@ test('follows a redirect, runs checks and cancels a request that hangs', async (
   await page.getByTestId('check-summary').click();
   await expect(page.getByRole('list', { name: 'Checks' })).toContainText('Status equals 200');
   await page.screenshot({ path: testInfo.outputPath('checks.png') });
+
+  // Sent again, the response can be compared with the one before, in Monaco's diff view.
+  await page.keyboard.press('Control+Enter');
+  await page.getByRole('tab', { name: 'Compare' }).click();
+  await expect(page.getByTestId('diff-summary')).toHaveText('The same');
+  await expect(page.getByLabel('Differences').locator('.monaco-diff-editor')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('compare.png') });
+
+  await requestPart(page, 'Code').click();
+  await page.getByLabel('Language').selectOption('okhttp');
+  await expect(page.getByLabel('Code to copy')).toContainText(`.header("Authorization", "Bearer ${SECRET}")`);
 
   await page.getByRole('textbox', { name: 'URL', exact: true }).fill(`${baseUrl}/slow`);
   await page.keyboard.press('Control+Enter');

@@ -3,6 +3,7 @@ package com.reqo.request.send;
 import com.reqo.request.send.SendResult.Header;
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.CookieHandler;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -43,16 +44,17 @@ class HttpSender {
         this.timeout = properties.timeout();
     }
 
+    /** A response, and the address that gave it, which differs from the request's after a redirect. */
+    record Answer(SendResult.Response response, URI url) {}
+
     /**
      * @param sendId        names the exchange so that {@link #cancel} can stop it, or null
      * @param timeoutLimit  the limit for the whole exchange, redirects included, or null for the default
      * @param secretHeader  another header that carries a credential, such as an API key's, or null
+     * @param cookies       a jar that gives and keeps cookies at every hop, or null
      */
-    /** A response, and the address that gave it, which differs from the request's after a redirect. */
-    record Answer(SendResult.Response response, URI url) {}
-
     Answer send(HttpRequest request, String sendId, boolean followRedirects, Duration timeoutLimit,
-            String secretHeader) {
+            String secretHeader, CookieHandler cookies) {
         Duration limit = timeoutLimit == null ? timeout : timeoutLimit;
         Exchange exchange = new Exchange();
         if (sendId != null && running.putIfAbsent(sendId, exchange) != null) {
@@ -63,7 +65,9 @@ class HttpSender {
         try {
             HttpRequest current = request;
             for (int hop = 0; ; hop++) {
+                current = withCookies(current, cookies);
                 HttpResponse<CappedBody> response = exchange(current, exchange, deadline, limit);
+                keepCookies(response, cookies);
                 URI next = followRedirects ? redirectTarget(response) : null;
                 if (next == null) {
                     return new Answer(toResponse(response, (System.nanoTime() - started) / 1_000_000), current.uri());
@@ -117,6 +121,34 @@ class HttpSender {
                 throw cancelled();
             }
             throw explain(e.getCause(), request, limit);
+        }
+    }
+
+    /** Adds the jar's cookies for the address, unless the request sets a Cookie header of its own. */
+    private static HttpRequest withCookies(HttpRequest request, CookieHandler cookies) {
+        if (cookies == null || request.headers().firstValue("Cookie").isPresent()) {
+            return request;
+        }
+        try {
+            List<String> values = cookies.get(request.uri(), Map.of()).getOrDefault("Cookie", List.of());
+            if (values.isEmpty()) {
+                return request;
+            }
+            return HttpRequest.newBuilder(request, (name, value) -> true).header("Cookie", String.join("; ", values))
+                    .build();
+        } catch (IOException e) {
+            return request;
+        }
+    }
+
+    private static void keepCookies(HttpResponse<?> response, CookieHandler cookies) {
+        if (cookies == null) {
+            return;
+        }
+        try {
+            cookies.put(response.uri(), response.headers().map());
+        } catch (IOException | IllegalArgumentException e) {
+            // A cookie the jar cannot read is left out, as a browser would.
         }
     }
 

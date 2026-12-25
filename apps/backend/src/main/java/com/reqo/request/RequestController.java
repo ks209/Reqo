@@ -1,6 +1,7 @@
 package com.reqo.request;
 
 import com.reqo.history.HistoryService;
+import com.reqo.request.send.CookieJars;
 import com.reqo.request.send.SendInput;
 import com.reqo.request.send.SendResult;
 import com.reqo.request.send.SendService;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import jakarta.validation.constraints.Pattern;
@@ -27,8 +29,10 @@ class RequestController {
 
     private final SendService sender;
     private final HistoryService history;
+    private final CookieJars cookieJars;
 
-    RequestController(RequestService requests, SendService sender, HistoryService history) {
+    RequestController(RequestService requests, SendService sender, HistoryService history, CookieJars cookieJars) {
+        this.cookieJars = cookieJars;
         this.history = history;
         this.requests = requests;
         this.sender = sender;
@@ -72,6 +76,18 @@ class RequestController {
             log.warn("Could not add a sent request to the history", e);
         }
         return result;
+    }
+
+    /** The cookies kept for an environment, or for none when environmentId is left out. */
+    @GetMapping("/api/cookies")
+    List<CookieJars.StoredCookie> cookies(@RequestParam(required = false) String environmentId) {
+        return cookieJars.list(environmentId);
+    }
+
+    @DeleteMapping("/api/cookies")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void clearCookies(@RequestParam(required = false) String environmentId) {
+        cookieJars.clear(environmentId);
     }
 
     /** Stops a send that is still waiting. Nothing happens when it has already finished. */

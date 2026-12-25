@@ -108,7 +108,8 @@ describe('parseCurl', () => {
   });
 
   it('follows redirects and keeps a time limit, as curl does', () => {
-    expect(parsed('curl -sL --max-time 2.5 http://x.test').options).toEqual({ followRedirects: true, timeoutSeconds: 3 });
+    expect(parsed('curl -sL --max-time 2.5 http://x.test').options).toEqual({ followRedirects: true, timeoutSeconds: 3, keepCookies: false });
+    expect(parsed('curl -c jar.txt http://x.test').options.keepCookies).toBe(true);
     expect(parseCurl('curl -m 9999 http://x.test').notes).toEqual(['--max-time 9999']);
   });
 
@@ -166,7 +167,7 @@ describe('generateCurl', () => {
       body: body({ type: 'MULTIPART', fields: [on('a', '@not a file'), on('b', 'x=y')] }),
     }),
     get: define({ method: 'GET', url: 'https://x.test/a', body: body({ type: 'TEXT', text: 'odd' }), headers: [on('Content-Type', 'text/csv')] }),
-    redirects: define({ method: 'GET', url: 'https://x.test/a', options: { followRedirects: true, timeoutSeconds: 12 } }),
+    redirects: define({ method: 'GET', url: 'https://x.test/a', options: { followRedirects: true, timeoutSeconds: 12, keepCookies: false } }),
   };
 
   describe.each(SHELLS.map(([shell]) => shell))('for %s', (shell) => {

@@ -9,6 +9,15 @@ vi.mock('@/components/CodeEditor', () => ({
   ),
 }));
 
+vi.mock('@/components/MonacoDiff', () => ({
+  MonacoDiff: ({ left, right }) => (
+    <div aria-label="Differences">
+      <pre data-testid="diff-left">{left}</pre>
+      <pre data-testid="diff-right">{right}</pre>
+    </div>
+  ),
+}));
+
 // jsdom has no layout to observe.
 globalThis.ResizeObserver ??= class {
   observe() {}

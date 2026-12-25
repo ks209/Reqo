@@ -2,6 +2,7 @@ import { History, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { DiffView } from '@/components/DiffView';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { BackendNotice } from '@/features/backend/BackendNotice';
@@ -173,7 +174,13 @@ function SentRequests({ ready, project, onOpenRequest }) {
             />
             <Panel id="details" minSize={360}>
               {selected ? (
-                <SentDetails key={selected.id} summary={selected} onOpenRequest={onOpenRequest} onDelete={() => remove(selected.id)} />
+                <SentDetails
+                  key={selected.id}
+                  summary={selected}
+                  others={entries}
+                  onOpenRequest={onOpenRequest}
+                  onDelete={() => remove(selected.id)}
+                />
               ) : (
                 <p className="p-4 text-muted-foreground">Choose a request to see what was sent and what came back.</p>
               )}
@@ -226,9 +233,29 @@ function SentRow({ entry, active, onSelect }) {
   );
 }
 
-function SentDetails({ summary, onOpenRequest, onDelete }) {
+/** `others` are all entries, offered to compare with: those to the same address first. */
+function SentDetails({ summary, others, onOpenRequest, onDelete }) {
   const [entry, setEntry] = useState(null);
   const [error, setError] = useState(null);
+  const [compareId, setCompareId] = useState('');
+  const [compared, setCompared] = useState(null);
+  const choices = useMemo(() => {
+    const rest = others.filter(({ id }) => id !== summary.id);
+    const same = (other) => other.method === summary.method && other.url === summary.url;
+    return [...rest.filter(same), ...rest.filter((other) => !same(other))].slice(0, 200);
+  }, [others, summary]);
+  useEffect(() => {
+    if (!compareId) return undefined;
+    let current = true;
+    setCompared(null);
+    api.history.get(compareId).then(
+      (loaded) => current && setCompared(loaded),
+      (cause) => current && setError(cause.message),
+    );
+    return () => {
+      current = false;
+    };
+  }, [compareId]);
   useEffect(() => {
     let current = true;
     api.history.get(summary.id).then(
@@ -254,6 +281,17 @@ function SentDetails({ summary, onOpenRequest, onDelete }) {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {choices.length > 0 && (
+            <Select aria-label="Compare with" className="w-44" value={compareId} onChange={(event) => setCompareId(event.target.value)}>
+              <option value="">Compare with…</option>
+              {choices.map((other) => (
+                <option key={other.id} value={other.id}>
+                  {other.status ?? 'Failed'} · {formatWhen(other.sentAt)}
+                  {other.url === summary.url ? '' : ` · ${other.name || other.url}`}
+                </option>
+              ))}
+            </Select>
+          )}
           <Button variant="ghost" size="icon" title="Delete from the history" aria-label="Delete from the history" onClick={onDelete}>
             <Trash2 />
           </Button>
@@ -272,10 +310,21 @@ function SentDetails({ summary, onOpenRequest, onDelete }) {
             {error}
           </p>
         )}
-        {entry && <ResponsePanel result={entry.result} />}
+        {entry && compareId && compared && <Comparison one={entry} other={compared} />}
+        {entry && !compareId && <ResponsePanel result={entry.result} />}
       </div>
     </div>
   );
+}
+
+/** Two sent requests' responses, the older on the left. */
+function Comparison({ one, other }) {
+  const [before, after] = new Date(one.sentAt) <= new Date(other.sentAt) ? [one, other] : [other, one];
+  const side = (entry) => ({
+    label: `${entry.result.response?.status ?? 'Failed'}, ${formatWhen(entry.sentAt)}`,
+    text: entry.result.response?.body ?? entry.result.error?.message ?? '',
+  });
+  return <DiffView before={side(before)} after={side(after)} />;
 }
 
 // --- workflow runs

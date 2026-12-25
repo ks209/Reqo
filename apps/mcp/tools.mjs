@@ -46,6 +46,7 @@ const definition = z
       .object({
         followRedirects: z.boolean().default(false),
         timeoutSeconds: z.number().int().min(1).max(300).nullish().describe('Empty for 30 seconds.'),
+        keepCookies: z.boolean().default(false).describe('Keep cookies from responses and send them with later requests that keep them.'),
       })
       .default({ followRedirects: false }),
   })

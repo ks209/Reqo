@@ -68,6 +68,11 @@ describe('IPC', () => {
     await handlers['requests:cancel'](trusted, 's-1');
     expect(backend.request).toHaveBeenLastCalledWith('POST', '/api/requests/send/s-1/cancel');
     expect(() => handlers['requests:cancel'](trusted, '../x')).toThrow('Invalid send id');
+    await handlers['requests:cookies'](trusted, null);
+    expect(backend.request).toHaveBeenLastCalledWith('GET', '/api/cookies');
+    await handlers['requests:clearCookies'](trusted, '00000000-0000-0000-0000-000000000001');
+    expect(backend.request).toHaveBeenLastCalledWith('DELETE', '/api/cookies?environmentId=00000000-0000-0000-0000-000000000001');
+    expect(() => handlers['requests:cookies'](trusted, 'x&y=1')).toThrow('Invalid id');
   });
 
   it('starts and follows workflow runs by id', async () => {

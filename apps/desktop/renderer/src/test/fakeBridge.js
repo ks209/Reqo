@@ -11,7 +11,7 @@ const DEFAULT_DEFINITION = {
   auth: { type: 'NONE', token: '', username: '', password: '', keyName: '', keyValue: '', keyIn: 'HEADER' },
   body: { type: 'NONE', text: '', fields: [] },
   checks: [],
-  options: { followRedirects: false, timeoutSeconds: null },
+  options: { followRedirects: false, timeoutSeconds: null, keepCookies: false },
 };
 
 export const SHOP = { id: 'shop', name: 'Shop', description: '', createdAt: '2026-01-02T03:04:05Z' };
@@ -99,6 +99,11 @@ export function installWorkspaceBridge({
       delete: vi.fn(async (id) => without('requests', id)),
       send: vi.fn(),
       cancel: vi.fn(async () => ok(null)),
+      cookies: vi.fn(async () => ok(state.cookies ?? [])),
+      clearCookies: vi.fn(async () => {
+        state.cookies = [];
+        return ok(null);
+      }),
     },
     environments: {
       list: vi.fn(async () => ok(state.environments)),

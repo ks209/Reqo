@@ -3,24 +3,27 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/input';
 import { useStoredState } from '@/hooks/useStoredState';
-import { generateCurl, SHELLS } from '@/lib/curl-generate';
+import { generateSnippet, LANGUAGES } from '@/lib/snippets';
 import { createResolver } from '@/lib/variables';
 
-/** The request as a cURL command, always up to date. `variables` come from the selected environment. */
-export function CurlPanel({ definition, variables }) {
-  const [storedShell, setShell] = useStoredState('reqo.curl-shell');
-  const shell = SHELLS.some(([id]) => id === storedShell) ? storedShell : 'bash';
+/**
+ * The request as code to copy: cURL for each shell, HTTPie, fetch, Python, Java or Kotlin, always up to date.
+ * `variables` come from the selected environment. The choice is kept under the key cURL used before.
+ */
+export function CodePanel({ definition, variables }) {
+  const [storedLanguage, setLanguage] = useStoredState('reqo.curl-shell');
+  const language = LANGUAGES.some(([id]) => id === storedLanguage) ? storedLanguage : 'bash';
   const [filled, setFilled] = useState(false);
-  const [copy, setCopy] = useState(null); // { command, worked }, so the message goes away when the command changes
-  const command = generateCurl(definition, shell, filled ? createResolver(variables) : undefined);
-  const latestCopy = copy?.command === command ? copy : null;
+  const [copy, setCopy] = useState(null); // { code, worked }, so the message goes away when the code changes
+  const code = generateSnippet(definition, language, filled ? createResolver(variables) : undefined);
+  const latestCopy = copy?.code === code ? copy : null;
 
-  if (!definition.url.trim()) return <p className="p-4 text-muted-foreground">Enter a URL to get its cURL command.</p>;
+  if (!definition.url.trim()) return <p className="p-4 text-muted-foreground">Enter a URL to get its code.</p>;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
-        <Select aria-label="Shell" className="w-40" value={shell} onChange={(event) => setShell(event.target.value)}>
-          {SHELLS.map(([id, label]) => (
+        <Select aria-label="Language" className="w-52" value={language} onChange={(event) => setLanguage(event.target.value)}>
+          {LANGUAGES.map(([id, label]) => (
             <option key={id} value={id}>
               {label}
             </option>
@@ -41,9 +44,9 @@ export function CurlPanel({ definition, variables }) {
           variant="outline"
           className="ml-auto"
           onClick={() =>
-            navigator.clipboard.writeText(command).then(
-              () => setCopy({ command, worked: true }),
-              () => setCopy({ command, worked: false }),
+            navigator.clipboard.writeText(code).then(
+              () => setCopy({ code, worked: true }),
+              () => setCopy({ code, worked: false }),
             )
           }
         >
@@ -57,11 +60,11 @@ export function CurlPanel({ definition, variables }) {
       )}
       {filled && <p className="px-4 pb-2 text-warning">This shows real values, including secrets.</p>}
       <pre
-        aria-label="cURL command"
+        aria-label="Code to copy"
         tabIndex={0}
         className="min-h-0 flex-1 overflow-auto px-4 pb-4 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap select-text"
       >
-        {command}
+        {code}
       </pre>
     </div>
   );

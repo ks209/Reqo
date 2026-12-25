@@ -1,6 +1,7 @@
 import { Check, LoaderCircle, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CodeEditor } from '@/components/CodeEditor';
+import { DiffView } from '@/components/DiffView';
 import { JsonTree, parseJsonTree } from '@/components/JsonTree';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -11,8 +12,9 @@ import { cn } from '@/lib/utils';
 /**
  * @param result  the backend's SendResult. It may be null only while sending.
  * @param request a captured request to show beside the response: { headers, body }. Hides credentials in both.
+ * @param previous the response before this one, { status, body }, to compare with
  */
-export function ResponsePanel({ sending = false, result, request, onCancel }) {
+export function ResponsePanel({ sending = false, result, request, previous = null, onCancel }) {
   return (
     <section aria-label="Response" aria-busy={sending} className="flex h-full min-h-0 flex-col">
       {sending ? (
@@ -37,7 +39,7 @@ export function ResponsePanel({ sending = false, result, request, onCancel }) {
               {result.url && <p className="font-mono text-xs break-all text-muted-foreground">{result.url}</p>}
             </div>
           )}
-          {(result.response || request) && <Parts url={result.url} response={result.response} request={request} checks={result.checks ?? []} />}
+          {(result.response || request) && <Parts url={result.url} response={result.response} request={request} checks={result.checks ?? []} previous={previous} />}
         </>
       )}
     </section>
@@ -51,7 +53,7 @@ const VIEWS = [
   ['raw', 'Raw'],
 ];
 
-function Parts({ url, response, request, checks }) {
+function Parts({ url, response, request, checks, previous }) {
   const [storedView, setView] = useStoredState('reqo.json-view');
   const view = VIEWS.some(([id]) => id === storedView) ? storedView : 'formatted';
   const [part, setPart] = useState(response ? 'body' : 'request');
@@ -72,6 +74,11 @@ function Parts({ url, response, request, checks }) {
           )}
           {request && <TabsTrigger value="request">Request</TabsTrigger>}
           {checks.length > 0 && <TabsTrigger value="checks">Checks</TabsTrigger>}
+          {response && previous && (
+            <TabsTrigger value="compare" title="Compare with the response before">
+              Compare
+            </TabsTrigger>
+          )}
         </TabsList>
         {isJson && (
           <div role="group" aria-label="Show the JSON" className="flex items-center gap-0.5">
@@ -108,6 +115,11 @@ function Parts({ url, response, request, checks }) {
             <HeaderTable headers={response.headers} hideCredentials={Boolean(request)} />
           </TabsContent>
         </>
+      )}
+      {response && previous && (
+        <TabsContent value="compare" className="flex flex-col overflow-hidden">
+          <DiffView before={{ label: `Before (${previous.status})`, text: previous.body }} after={{ label: `Now (${response.status})`, text: response.body }} />
+        </TabsContent>
       )}
       {checks.length > 0 && (
         <TabsContent value="checks">

@@ -38,14 +38,19 @@ Run these from the repository root.
 
 The app opens on an empty request. Enter a URL and press Ctrl+Enter. No project is needed.
 
-- **cURL:** paste a command into the URL field, or use the Import cURL button. The cURL tab shows any request as a
-  command for Bash, Command Prompt or PowerShell 7. Parts that cannot be imported, such as files, are listed.
+- **cURL:** paste a command into the URL field, or use the Import cURL button. Parts that cannot be imported, such as
+  files, are listed.
+- **Code:** the Code tab shows any request as cURL for Bash, Command Prompt or PowerShell 7, or as HTTPie, JavaScript
+  fetch, Python requests, Java HttpClient or Kotlin OkHttp, with variables kept or filled in.
+- **Compare:** after a request is sent again, the Compare tab of the response shows what changed. In History, pick
+  another sent request under Compare with. Ids, times and UUIDs are left out unless you untick that.
 - **Open requests** are listed in the sidebar. Closing an unsaved one asks for a project and collection to keep it in.
   Closing the window asks about all unsaved ones in one question. Empty requests are never asked about.
 - **Checks** on the Checks tab run on every response, such as "status equals 200" or "$.id exists". The result shows
   beside the status. A workflow step that sends the request fails when one of its checks fails.
-- **Options** (the slider icon) turn on following redirects, up to 10, and set a time limit of 1 to 300 seconds. On a
-  redirect to another host, credentials are left out. While a request waits, Esc or the Cancel button stops it.
+- **Options** (the slider icon) follow redirects, up to 10, set a time limit of 1 to 300 seconds, and keep
+  cookies: one jar for each environment, and one for each workflow run, until the app closes. On a redirect to another
+  host, credentials are left out. While a request waits, Esc or the Cancel button stops it.
 - **Environments** belong to a project and hold variables such as `baseUrl`. Mark tokens and passwords as secret.
   Write `{{baseUrl}}` anywhere in the URL, parameters, headers, credentials or body, or copy it with the button next to
   the variable.

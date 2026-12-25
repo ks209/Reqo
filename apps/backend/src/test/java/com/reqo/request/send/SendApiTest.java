@@ -233,6 +233,33 @@ class SendApiTest extends ApiTest {
     }
 
     @Test
+    void keepsCookiesOnlyForRequestsThatAskAndClearsThem() throws Exception {
+        server.createContext("/login", exchange -> {
+            exchange.getResponseHeaders().add("Set-Cookie", "session=s1; Path=/; HttpOnly");
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+        });
+        String keep = ",\"options\":{\"keepCookies\":true}}";
+
+        send("null", "{\"method\":\"POST\",\"url\":\"" + base + "/login\"" + keep);
+        send("null", get("/echo"));
+        assertThat(received.headers().getFirst("Cookie")).isNull();
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/echo\"" + keep);
+        assertThat(received.headers().getFirst("Cookie")).isEqualTo("session=s1");
+        // A Cookie header of the request's own wins.
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/echo\",\"headers\":[{\"name\":\"Cookie\",\"value\":\"mine=1\",\"enabled\":true}]" + keep);
+        assertThat(received.headers().getFirst("Cookie")).isEqualTo("mine=1");
+
+        call(org.springframework.http.HttpMethod.GET, "/api/cookies")
+                .andExpect(jsonPath("$[0].name").value("session"))
+                .andExpect(jsonPath("$[0].httpOnly").value(true));
+        call(org.springframework.http.HttpMethod.DELETE, "/api/cookies").andExpect(status().isNoContent());
+        call(org.springframework.http.HttpMethod.GET, "/api/cookies").andExpect(jsonPath("$.length()").value(0));
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/echo\"" + keep);
+        assertThat(received.headers().getFirst("Cookie")).isNull();
+    }
+
+    @Test
     void runsTheChecksOfTheRequest() throws Exception {
         String environment = createdId("/api/projects/" + newProject() + "/environments",
                 "{\"name\":\"Local\",\"variables\":[{\"name\":\"created\",\"value\":\"201\",\"secret\":false}]}");

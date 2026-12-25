@@ -5,10 +5,12 @@ import com.reqo.project.ProjectService;
 import com.reqo.request.RequestDefinition;
 import com.reqo.request.RequestResponse;
 import com.reqo.request.RequestService;
+import com.reqo.request.send.CookieJars;
 import com.reqo.request.send.SendResult;
 import com.reqo.request.send.SendService;
 import com.reqo.workflow.WorkflowResponse;
 import com.reqo.workflow.WorkflowService;
+import java.net.CookieHandler;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -111,6 +113,7 @@ public class RunService {
         RunResponse start = new RunResponse(run.getId(), workflow.id(), workflow.projectId(), workflow.name(),
                 environmentId, RunStatus.RUNNING, null, List.of(), Map.of(), now, null);
         Live[] holder = new Live[1];
+        CookieHandler cookies = CookieJars.newJar(); // shared by the steps of this run only
         WorkflowEngine engine = new WorkflowEngine(workflow.nodes(), workflow.edges(), new WorkflowEngine.Services() {
             @Override
             public RequestResponse request(String requestId) {
@@ -120,7 +123,7 @@ public class RunService {
             @Override
             public SendResult send(RequestDefinition definition,
                     Function<String, String> lookup) {
-                return sender.send(definition, lookup);
+                return sender.send(definition, lookup, cookies);
             }
         }, environment, clock, progress -> holder[0].progress = progress);
         holder[0] = new Live(engine, start);

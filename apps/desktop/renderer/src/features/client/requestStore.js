@@ -96,6 +96,7 @@ export function createRequestStore() {
         imported: false,
         sending: false,
         result: null,
+        previous: null, // the body and status of the response before, to compare with
         ...fields,
       };
       tabs.set(key, tab);
@@ -200,9 +201,11 @@ export function createRequestStore() {
         result = { url: null, response: null, error: { code: cause.code, message: cause.message } };
       }
       if (!tabs.has(key)) return;
+      const before = tabs.get(key).result?.response;
+      const previous = before && result.response ? { status: before.status, body: before.body } : tabs.get(key).previous;
       responses.delete(key);
-      responses.set(key, result.response?.body?.length ?? 0);
-      store.patch(key, { sending: false, sendId: null, result });
+      responses.set(key, (result.response?.body?.length ?? 0) + (previous?.body?.length ?? 0));
+      store.patch(key, { sending: false, sendId: null, result, previous });
       forgetOldResponses(key);
     },
 
@@ -225,7 +228,7 @@ export function createRequestStore() {
       if (key === activeKey || key === latestKey) continue;
       responses.delete(key);
       total -= size;
-      store.patch(key, { result: { forgotten: true } });
+      store.patch(key, { result: { forgotten: true }, previous: null });
     }
   }
 

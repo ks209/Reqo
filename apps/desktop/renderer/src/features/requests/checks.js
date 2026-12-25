@@ -13,9 +13,9 @@ export const OPERATORS = {
 /** The check a new row starts as: the status is 200. */
 export const NEW_CHECK = { source: 'STATUS', path: '', operator: 'EQUALS', expected: '200' };
 
-export const DEFAULT_OPTIONS = { followRedirects: false, timeoutSeconds: null };
+export const DEFAULT_OPTIONS = { followRedirects: false, timeoutSeconds: null, keepCookies: false };
 
 export const MAX_TIMEOUT_SECONDS = 300;
 
 /** Whether a request is sent other than by default. */
-export const hasOptions = (options) => Boolean(options?.followRedirects || options?.timeoutSeconds);
+export const hasOptions = (options) => Boolean(options?.followRedirects || options?.timeoutSeconds || options?.keepCookies);

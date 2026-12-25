@@ -120,12 +120,40 @@ describe('API client', () => {
     await user.type(url(), 'x.test{Enter}');
 
     const [, definition, from] = bridge.requests.send.mock.calls[0];
-    expect(definition.options).toEqual({ followRedirects: true, timeoutSeconds: 90 });
+    expect(definition.options).toEqual({ followRedirects: true, timeoutSeconds: 90, keepCookies: false });
     await user.keyboard('{Escape}');
     expect(bridge.requests.cancel).toHaveBeenCalledWith(from.sendId);
     answer({ ok: true, data: { url: 'http://x.test', response: null, error: { code: 'CANCELLED', message: 'The request was cancelled.' } } });
     expect(await screen.findByText('The request was cancelled.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('keeps cookies on request, and shows and clears them', async () => {
+    const bridge = await start();
+    bridge.requests.cookies.mockResolvedValue({ ok: true, data: [{ domain: 'x.test', path: '/', name: 'session', value: 's3cret', expiresInSeconds: -1, secure: false, httpOnly: true }] });
+    await user.click(request().getByRole('tab', { name: 'Options' }));
+    await user.click(screen.getByLabelText(/Keep cookies/));
+    const jar = within(await screen.findByRole('region', { name: 'Kept cookies' }));
+    expect(await jar.findByText('1 kept')).toBeInTheDocument();
+    expect(jar.queryByText('s3cret')).not.toBeInTheDocument();
+    await user.click(jar.getByRole('button', { name: 'Show values' }));
+    expect(jar.getByText('s3cret')).toBeInTheDocument();
+    await user.click(jar.getByRole('button', { name: 'Clear cookies' }));
+    expect(bridge.requests.clearCookies).toHaveBeenCalledWith(null);
+    expect(await jar.findByText('0 kept')).toBeInTheDocument();
+  });
+
+  it('compares a response with the one before', async () => {
+    const bridge = await start();
+    const answer = (body) => ({ ok: true, data: { url: 'http://x.test', response: { ...RESPONSE, body }, error: null } });
+    bridge.requests.send.mockResolvedValueOnce(answer('{"total":1}')).mockResolvedValueOnce(answer('{"total":2}'));
+    await user.type(url(), 'x.test{Enter}');
+    await screen.findByTestId('response-status');
+    expect(screen.queryByRole('tab', { name: 'Compare' })).not.toBeInTheDocument();
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await user.click(await screen.findByRole('tab', { name: 'Compare' }));
+    expect(screen.getByTestId('diff-summary')).toHaveTextContent('1 lines removed, 1 added');
+    expect(screen.getByTestId('diff-left')).toHaveTextContent('"total": 1');
   });
 
   describe('cURL', () => {
@@ -163,11 +191,11 @@ describe('API client', () => {
       await user.selectOptions(screen.getByLabelText('Environment'), 'Local');
       await user.click(url());
       await user.paste('http://{{host}}/a');
-      await user.click(screen.getByRole('tab', { name: 'cURL' }));
-      expect(screen.getByLabelText('cURL command')).toHaveTextContent("curl 'http://{{host}}/a'");
+      await user.click(screen.getByRole('tab', { name: 'Code' }));
+      expect(screen.getByLabelText('Code to copy')).toHaveTextContent("curl 'http://{{host}}/a'");
 
       await user.click(screen.getByLabelText('Fill in variables'));
-      await user.selectOptions(screen.getByLabelText('Shell'), 'PowerShell 7');
+      await user.selectOptions(screen.getByLabelText('Language'), 'cURL (PowerShell 7)');
       await user.click(screen.getByRole('button', { name: 'Copy' }));
       expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
       expect(await navigator.clipboard.readText()).toBe('curl.exe http://x.test/a');
@@ -225,7 +253,7 @@ describe('API client', () => {
       await user.type(url(), 'x.test');
       await user.clear(url());
       await user.selectOptions(screen.getByLabelText('Method'), 'POST');
-      await user.click(screen.getByRole('tab', { name: 'cURL' }));
+      await user.click(screen.getByRole('tab', { name: 'Code' }));
       expect(closeWindow()).toBe(true);
       await user.keyboard('{Control>}w{/Control}');
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

@@ -87,6 +87,22 @@ describe('History', () => {
     expect(await screen.findByTestId('response-status')).toHaveTextContent('200 OK');
   });
 
+  it('compares the responses of two sent requests, the older on the left', async () => {
+    const url = 'https://api.test/orders/1';
+    const older = sent('a', { url, sentAt: '2026-01-01T10:00:00Z', result: { url, response: response(200, '{"id":1,"state":"NEW"}'), error: null } });
+    const newer = sent('b', { url, sentAt: '2026-01-02T10:00:00Z', result: { url, response: response(200, '{"id":2,"state":"PAID"}'), error: null } });
+    await start({ history: [newer, older] });
+    const rows = await within(list()).findAllByRole('button');
+    await user.click(rows[0]);
+    await user.selectOptions(await screen.findByLabelText('Compare with'), 'a');
+
+    expect(await screen.findByTestId('diff-summary')).toHaveTextContent('1 lines removed, 1 added');
+    expect(screen.getByTestId('diff-left')).toHaveTextContent('"state": "NEW"');
+    expect(screen.getByTestId('diff-right')).toHaveTextContent('"state": "PAID"');
+    await user.click(screen.getByLabelText('Ignore ids and times'));
+    expect(screen.getByTestId('diff-summary')).toHaveTextContent('2 lines removed, 2 added');
+  });
+
   it('opens a sent request in the API client, as it was written', async () => {
     await start({ history: [sent('1')] });
     await user.click(await within(await screen.findByRole('list', { name: 'Sent requests' })).findByRole('button', { name: /orders\/1/ }));

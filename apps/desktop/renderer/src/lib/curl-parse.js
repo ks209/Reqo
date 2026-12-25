@@ -163,7 +163,7 @@ const FLAGS = new Set(['get', 'head', 'insecure', 'location', 'location-trusted'
 const DATA = new Set(['data', 'data-raw', 'data-ascii', 'data-binary', 'data-urlencode', 'json']);
 
 function readOptions(args) {
-  const command = { url: null, method: null, get: false, headers: [], data: [], json: false, form: [], user: null, notes: [], follow: false, maxTime: null };
+  const command = { url: null, method: null, get: false, headers: [], data: [], json: false, form: [], user: null, notes: [], follow: false, maxTime: null, cookies: false };
   const queue = [...args];
 
   const apply = (option, value) => {
@@ -184,7 +184,8 @@ function readOptions(args) {
       const seconds = Math.ceil(Number(value));
       if (seconds >= 1 && seconds <= MAX_TIMEOUT_SECONDS) command.maxTime = seconds;
       else command.notes.push(`--max-time ${value}`);
-    } else if (option === 'user-agent') command.headers.push(['User-Agent', value]);
+    } else if (option === 'cookie-jar') command.cookies = true;
+    else if (option === 'user-agent') command.headers.push(['User-Agent', value]);
     else if (option === 'referer') command.headers.push(['Referer', value]);
     else if (option === 'oauth2-bearer') command.headers.push(['Authorization', `Bearer ${value}`]);
     else if (option === 'cookie') {
@@ -260,7 +261,7 @@ const MANAGED_HEADERS = new Set(['host', 'content-length', 'connection', 'upgrad
  * @param command { url, method, headers: [name, value][], data: string[] }, and optionally get, json, form (rows), user
  *   and notes. Returns { definition, notes }.
  */
-export function toRequest({ get = false, json = false, form = [], user = null, notes = [], follow = false, maxTime = null, ...rest }) {
+export function toRequest({ get = false, json = false, form = [], user = null, notes = [], follow = false, maxTime = null, cookies = false, ...rest }) {
   const command = { get, json, form, user, notes, ...rest };
   let headers = command.headers.filter(([name]) => !name.startsWith(':') && !MANAGED_HEADERS.has(name.toLowerCase()));
   const header = (name) => headers.find(([key]) => key.toLowerCase() === name)?.[1];
@@ -298,7 +299,7 @@ export function toRequest({ get = false, json = false, form = [], user = null, n
       auth: { ...BLANK_DEFINITION.auth, ...auth },
       body: { ...BLANK_DEFINITION.body, ...body },
       checks: [],
-      options: { followRedirects: follow, timeoutSeconds: maxTime },
+      options: { followRedirects: follow, timeoutSeconds: maxTime, keepCookies: cookies },
     },
     notes,
   };

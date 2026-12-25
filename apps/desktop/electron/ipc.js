@@ -79,6 +79,10 @@ function createHandlers(backend, nativeTheme, saveFile) {
         },
         { timeoutMs: sendTimeoutMs(definition) },
       ),
+    'requests:cookies': (environmentId) =>
+      backend.request('GET', environmentId == null ? '/api/cookies' : `/api/cookies?environmentId=${id(environmentId)}`),
+    'requests:clearCookies': (environmentId) =>
+      backend.request('DELETE', environmentId == null ? '/api/cookies' : `/api/cookies?environmentId=${id(environmentId)}`),
     'requests:cancel': (id) => backend.request('POST', `/api/requests/send/${sendId(id)}/cancel`),
 
     'history:list': () => backend.request('GET', '/api/history'),

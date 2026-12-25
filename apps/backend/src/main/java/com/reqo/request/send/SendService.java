@@ -6,6 +6,7 @@ import com.reqo.common.variables.CircularVariableException;
 import com.reqo.common.variables.VariableInterpolator;
 import com.reqo.environment.EnvironmentService;
 import com.reqo.request.RequestDefinition;
+import java.net.CookieHandler;
 import java.net.http.HttpRequest;
 import java.time.Duration;
 import java.util.function.Function;
@@ -17,14 +18,17 @@ public class SendService {
 
     private final EnvironmentService environments;
     private final HttpSender sender;
+    private final CookieJars cookieJars;
 
-    SendService(EnvironmentService environments, HttpSender sender) {
+    SendService(EnvironmentService environments, HttpSender sender, CookieJars cookieJars) {
         this.environments = environments;
         this.sender = sender;
+        this.cookieJars = cookieJars;
     }
 
     public SendResult send(SendInput input) {
-        return send(input.definition(), lookup(input.environmentId()), input.sendId());
+        return send(input.definition(), lookup(input.environmentId()), input.sendId(),
+                cookieJars.jar(input.environmentId()));
     }
 
     /** The variables of an environment, or none when the id is null. */
@@ -34,7 +38,12 @@ public class SendService {
 
     /** Sends a request with the given variables, as a workflow does with its own. */
     public SendResult send(RequestDefinition definition, Function<String, String> lookup) {
-        return send(definition, lookup, null);
+        return send(definition, lookup, null, null);
+    }
+
+    /** As {@link #send(RequestDefinition, Function)}, keeping cookies in {@code cookies} when the request asks to. */
+    public SendResult send(RequestDefinition definition, Function<String, String> lookup, CookieHandler cookies) {
+        return send(definition, lookup, null, cookies);
     }
 
     /** Stops a send that is still waiting for its response. Returns whether there was one. */
@@ -42,7 +51,8 @@ public class SendService {
         return sender.cancel(sendId);
     }
 
-    private SendResult send(RequestDefinition definition, Function<String, String> lookup, String sendId) {
+    private SendResult send(RequestDefinition definition, Function<String, String> lookup, String sendId,
+            CookieHandler cookies) {
         RequestAssembler assembler = assembler(lookup);
         HttpRequest request;
         try {
@@ -53,7 +63,8 @@ public class SendService {
         Integer seconds = definition.options().timeoutSeconds();
         try {
             HttpSender.Answer answer = sender.send(request, sendId, definition.options().followRedirects(),
-                    seconds == null ? null : Duration.ofSeconds(seconds), assembler.secretHeader());
+                    seconds == null ? null : Duration.ofSeconds(seconds), assembler.secretHeader(),
+                    definition.options().keepCookies() ? cookies : null);
             VariableInterpolator expected = new VariableInterpolator(lookup);
             return new SendResult(answer.url().toString(), answer.response(), null,
                     ResponseChecks.evaluate(answer.response(), definition.checks(), text -> interpolate(expected, text)));

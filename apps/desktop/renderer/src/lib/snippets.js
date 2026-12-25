@@ -1,0 +1,193 @@
+import { AUTO_CONTENT_TYPES } from '@/features/requests/definition';
+import { generateCurl } from './curl-generate';
+
+/** The languages a request can be copied as. cURL comes in one flavour for each shell. */
+export const LANGUAGES = [
+  ['bash', 'cURL (Bash)'],
+  ['cmd', 'cURL (Command Prompt)'],
+  ['powershell', 'cURL (PowerShell 7)'],
+  ['httpie', 'HTTPie'],
+  ['fetch', 'JavaScript fetch'],
+  ['python', 'Python requests'],
+  ['java', 'Java HttpClient'],
+  ['okhttp', 'Kotlin OkHttp'],
+];
+
+/**
+ * Writes code that sends the same request as Reqo does (see RequestAssembler in the backend).
+ *
+ * @param language one of LANGUAGES
+ * @param resolve  replaces variables in a text. By default they are left as {{name}}.
+ */
+export function generateSnippet(definition, language, resolve = (text) => text) {
+  if (language === 'bash' || language === 'cmd' || language === 'powershell') {
+    return generateCurl(definition, language, resolve);
+  }
+  const request = assemble(definition, resolve);
+  return WRITERS[language](request);
+}
+
+/** The parts that go on the wire: { method, url, headers: [{ name, value }], body }, where body is null or
+ * { kind: "text", text } or { kind: "form" | "multipart", fields: [{ name, value }] }. */
+export function assemble(definition, resolve = (text) => text) {
+  const { method, auth, body } = definition;
+  const active = (rows) =>
+    rows
+      .filter(({ enabled, name }) => enabled && name.trim())
+      .map(({ name, value }) => ({ name: resolve(name).trim(), value: resolve(value) }));
+  const params = active(definition.params);
+  let headers = active(definition.headers);
+  const setHeader = (name, value) => {
+    headers = headers.filter((header) => header.name.toLowerCase() !== name.toLowerCase());
+    headers.push({ name, value });
+  };
+  const credential = (value) => resolve(value ?? '');
+  if (auth.type === 'BEARER') setHeader('Authorization', `Bearer ${credential(auth.token)}`);
+  if (auth.type === 'BASIC') {
+    setHeader('Authorization', `Basic ${base64(`${resolve(auth.username)}:${credential(auth.password)}`)}`);
+  }
+  if (auth.type === 'API_KEY' && auth.keyName.trim()) {
+    const key = { name: resolve(auth.keyName).trim(), value: credential(auth.keyValue) };
+    if (auth.keyIn === 'QUERY') params.push(key);
+    else setHeader(key.name, key.value);
+  }
+
+  let payload = null;
+  if (body.type === 'JSON' || body.type === 'TEXT') payload = { kind: 'text', text: resolve(body.text) };
+  if (body.type === 'FORM_URLENCODED') payload = { kind: 'form', fields: active(body.fields) };
+  if (body.type === 'MULTIPART') payload = { kind: 'multipart', fields: active(body.fields) };
+  const automatic = AUTO_CONTENT_TYPES[body.type];
+  const hasType = headers.some(({ name }) => name.toLowerCase() === 'content-type');
+  if (body.type === 'MULTIPART') headers = headers.filter(({ name }) => name.toLowerCase() !== 'content-type');
+  else if (automatic && !hasType) headers.push({ name: 'Content-Type', value: automatic });
+
+  return { method, url: buildUrl(resolve(definition.url), params), headers, body: payload };
+}
+
+function buildUrl(typed, params) {
+  let url = typed.trim().replace(/#.*$/s, '');
+  if (url && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !url.startsWith('{{')) url = `http://${url}`;
+  if (params.length === 0) return url;
+  return url + (url.includes('?') ? '&' : '?') + params.map(formPair).join('&');
+}
+
+const formPair = ({ name, value }) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`;
+
+function base64(text) {
+  return btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+}
+
+/** A string literal in JavaScript, Java and Kotlin (Kotlin also escapes $). JSON's rules fit the first two. */
+const js = (text) => JSON.stringify(text);
+const kotlin = (text) => JSON.stringify(text).replaceAll('$', '\\$');
+
+function python(text) {
+  return JSON.stringify(text);
+}
+
+function shellWord(text) {
+  return /^[\w@+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
+}
+
+const formText = (fields) => fields.map(formPair).join('&');
+
+const WRITERS = {
+  httpie({ method, url, headers, body }) {
+    const parts = ['http'];
+    if (body?.kind === 'form') parts.push('--form');
+    if (body?.kind === 'multipart') parts.push('--multipart');
+    parts.push(method, shellWord(url));
+    headers.forEach(({ name, value }) => parts.push(shellWord(`${name}:${value}`)));
+    if (body?.kind === 'form' || body?.kind === 'multipart') {
+      body.fields.forEach(({ name, value }) => parts.push(shellWord(`${name}=${value}`)));
+      return parts.join(' ');
+    }
+    const command = parts.join(' ');
+    return body ? `printf '%s' ${shellWord(body.text)} | ${command}` : command;
+  },
+
+  fetch({ method, url, headers, body }) {
+    const lines = [`const response = await fetch(${js(url)}, {`, `  method: ${js(method)},`];
+    if (headers.length > 0) {
+      lines.push('  headers: {', ...headers.map(({ name, value }) => `    ${js(name)}: ${js(value)},`), '  },');
+    }
+    let before = [];
+    if (body?.kind === 'text') lines.push(`  body: ${js(body.text)},`);
+    if (body?.kind === 'form') lines.push(`  body: new URLSearchParams(${js(formText(body.fields))}),`);
+    if (body?.kind === 'multipart') {
+      before = ['const form = new FormData();', ...body.fields.map(({ name, value }) => `form.append(${js(name)}, ${js(value)});`), ''];
+      lines.push('  body: form,');
+    }
+    return [...before, ...lines, '});', 'console.log(response.status, await response.text());'].join('\n');
+  },
+
+  python({ method, url, headers, body }) {
+    const args = [python(method), python(url)];
+    if (headers.length > 0) {
+      args.push(`headers={\n${headers.map(({ name, value }) => `        ${python(name)}: ${python(value)},`).join('\n')}\n    }`);
+    }
+    if (body?.kind === 'text') args.push(`data=${python(body.text)}.encode("utf-8")`);
+    if (body?.kind === 'form') args.push(`data={${body.fields.map(({ name, value }) => `${python(name)}: ${python(value)}`).join(', ')}}`);
+    if (body?.kind === 'multipart') {
+      args.push(`files={${body.fields.map(({ name, value }) => `${python(name)}: (None, ${python(value)})`).join(', ')}}`);
+    }
+    return ['import requests', '', `response = requests.request(\n    ${args.join(',\n    ')},\n)`, 'print(response.status_code, response.text)'].join('\n');
+  },
+
+  java({ method, url, headers, body }) {
+    let publisher = 'HttpRequest.BodyPublishers.noBody()';
+    const extra = [...headers];
+    if (body?.kind === 'text') publisher = `HttpRequest.BodyPublishers.ofString(${js(body.text)})`;
+    if (body?.kind === 'form') publisher = `HttpRequest.BodyPublishers.ofString(${js(formText(body.fields))})`;
+    if (body?.kind === 'multipart') {
+      const boundary = 'ReqoBoundary';
+      const text = body.fields
+        .map(({ name, value }) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`)
+        .join('') + `--${boundary}--\r\n`;
+      extra.push({ name: 'Content-Type', value: `multipart/form-data; boundary=${boundary}` });
+      publisher = `HttpRequest.BodyPublishers.ofString(${js(text)})`;
+    }
+    return [
+      'HttpClient client = HttpClient.newHttpClient();',
+      `HttpRequest request = HttpRequest.newBuilder(URI.create(${js(url)}))`,
+      ...extra.map(({ name, value }) => `        .header(${js(name)}, ${js(value)})`),
+      `        .method(${js(method)}, ${publisher})`,
+      '        .build();',
+      'HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());',
+      'System.out.println(response.statusCode() + " " + response.body());',
+    ].join('\n');
+  },
+
+  okhttp({ method, url, headers, body }) {
+    const lines = ['val client = OkHttpClient()'];
+    let requestBody = method === 'GET' || method === 'HEAD' ? 'null' : 'ByteArray(0).toRequestBody(null)';
+    const type = headers.find(({ name }) => name.toLowerCase() === 'content-type')?.value;
+    const rest = headers.filter(({ name }) => name.toLowerCase() !== 'content-type' || body?.kind !== 'text');
+    if (body?.kind === 'text') {
+      requestBody = `${kotlin(body.text)}.toRequestBody(${type ? `${kotlin(type)}.toMediaType()` : 'null'})`;
+    }
+    if (body?.kind === 'form') {
+      lines.push('val body = FormBody.Builder()', ...body.fields.map(({ name, value }) => `    .add(${kotlin(name)}, ${kotlin(value)})`), '    .build()');
+      requestBody = 'body';
+    }
+    if (body?.kind === 'multipart') {
+      lines.push(
+        'val body = MultipartBody.Builder().setType(MultipartBody.FORM)',
+        ...body.fields.map(({ name, value }) => `    .addFormDataPart(${kotlin(name)}, ${kotlin(value)})`),
+        '    .build()',
+      );
+      requestBody = 'body';
+    }
+    lines.push(
+      'val request = Request.Builder()',
+      `    .url(${kotlin(url)})`,
+      ...rest.map(({ name, value }) => `    .header(${kotlin(name)}, ${kotlin(value)})`),
+      `    .method(${kotlin(method)}, ${requestBody})`,
+      '    .build()',
+      'client.newCall(request).execute().use { response ->',
+      '    println("${response.code} ${response.body?.string()}")',
+      '}',
+    );
+    return lines.join('\n');
+  },
+};
