@@ -48,6 +48,8 @@ public class InspectorTest {
             new HandshakeCertificates.Builder().heldCertificate(certificate).build();
     private final BlockingQueue<String> messages = new LinkedBlockingQueue<>();
     private final BlockingQueue<String> introductions = new LinkedBlockingQueue<>();
+    /** The computer's end of each connection, to send to the app. */
+    private final BlockingQueue<WebSocket> sockets = new LinkedBlockingQueue<>();
     private final MockWebServer api = new MockWebServer();
     private MockWebServer desktop;
 
@@ -83,6 +85,7 @@ public class InspectorTest {
                     public void onMessage(WebSocket socket, String text) {
                         if (text.startsWith(known.prove("app:" + print))) {
                             introductions.add(text);
+                            sockets.add(socket);
                         } else {
                             received.add(text);
                         }
@@ -169,6 +172,128 @@ public class InspectorTest {
         String introduction = introductions.poll(5, TimeUnit.SECONDS);
         assertTrue(introduction, introduction.endsWith("\nCaf\u00e9 app \u00b7 " + System.getProperty("os.name")));
         assertFalse(String.valueOf(desktop.takeRequest().getHeaders()).contains(SECRET));
+    }
+
+    /** Sends rules from the computer, and waits until the app has them: a call that the last rule mocks is captured. */
+    private void sendRules(OkHttpClient app, WebSocket computer, String rules) throws Exception {
+        String probe = "{\"label\":\"probe\",\"urlContains\":\"/probe\",\"outcome\":\"mock\",\"status\":204}";
+        computer.send("{\"type\":\"rules\",\"rules\":[" + rules + (rules.isEmpty() ? "" : ",") + probe + "]}");
+        for (int i = 0; i < 50; i++) {
+            int status = 0;
+            // Nothing listens there, so until the rule holds the call fails.
+            try (Response response = app.newCall(new Request.Builder().url("https://localhost:1/probe").build()).execute()) {
+                status = response.code();
+            } catch (IOException refused) {
+                // Not yet.
+            }
+            nextMessage();
+            if (status == 204) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("the app did not get the rules");
+    }
+
+    @Test
+    public void answersSlowsAndFailsCallsAsTheComputerSays() throws Exception {
+        OkHttpClient app = app(code(desktop.getPort()));
+        api.enqueue(new MockResponse().setBody("real"));
+        try (Response response = app.newCall(request("/first").build()).execute()) {
+            assertEquals("real", response.body().string());
+        }
+        nextMessage();
+        WebSocket computer = sockets.poll(10, TimeUnit.SECONDS);
+        sendRules(app, computer, "{\"label\":\"Mocked\",\"method\":\"post\",\"urlContains\":\"/orders\",\"outcome\":\"mock\","
+                + "\"status\":503,\"contentType\":\"application/json\",\"body\":\"{\\\"down\\\":true}\",\"delayMs\":300},"
+                + "{\"label\":\"Offline\",\"urlContains\":\"/offline\",\"outcome\":\"fail\",\"failure\":\"offline\"},"
+                + "{\"label\":\"Slow\",\"urlContains\":\"/slow\",\"bytesPerSecond\":4000}");
+
+        long start = System.nanoTime();
+        Request order = request("/orders").post(RequestBody.create("{\"item\":\"tea\"}", JSON)).build();
+        try (Response response = app.newCall(order).execute()) {
+            assertEquals(503, response.code());
+            assertEquals("Service Unavailable", response.message());
+            assertEquals("{\"down\":true}", response.body().string());
+            assertEquals("application/json", response.header("Content-Type"));
+        }
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) >= 300);
+        String mocked = nextMessage();
+        assertContains(mocked, "\"text\":\"{\\\"item\\\":\\\"tea\\\"}\"");
+        assertContains(mocked, "\"status\":503");
+        assertContains(mocked, "\"rule\":\"Mocked\"");
+        // A GET to the same address is not the rule's.
+        api.enqueue(new MockResponse().setBody("real"));
+        try (Response response = app.newCall(request("/orders").build()).execute()) {
+            assertEquals("real", response.body().string());
+        }
+        assertContains(nextMessage(), "\"rule\":null");
+
+        try {
+            app.newCall(request("/offline").build()).execute().close();
+            throw new AssertionError("it did not fail");
+        } catch (java.net.UnknownHostException e) {
+            assertContains(e.getMessage(), "made up by Reqo");
+        }
+        assertContains(nextMessage(), "\"rule\":\"Offline\"");
+
+        api.enqueue(new MockResponse().setBody(new String(new char[8000]).replace('\0', 'x')));
+        start = System.nanoTime();
+        try (Response response = app.newCall(request("/slow").build()).execute()) {
+            assertEquals(8000, response.body().string().length());
+        }
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) >= 1000);
+        assertContains(nextMessage(), "\"sizeBytes\":8000");
+
+        // Once the computer is gone, so are its rules.
+        computer.close(1000, null);
+        Thread.sleep(500);
+        api.enqueue(new MockResponse().setBody("real again"));
+        try (Response response = app.newCall(request("/orders").post(RequestBody.create("{}", JSON)).build()).execute()) {
+            assertEquals("real again", response.body().string());
+        }
+    }
+
+    @Test
+    public void makesACallAgainWhenTheComputerAsks() throws Exception {
+        OkHttpClient app = app(code(desktop.getPort()));
+        api.enqueue(new MockResponse().setBody("first"));
+        try (Response response = app.newCall(request("/again").header("X-A", "1")
+                .post(RequestBody.create("{\"n\":1}", JSON)).build()).execute()) {
+            assertEquals("first", response.body().string());
+        }
+        String first = nextMessage();
+        assertContains(first, "\"replayed\":false");
+        String ref = first.replaceAll(".*\"ref\":\"([^\"]+)\".*", "$1");
+        api.takeRequest();
+
+        api.enqueue(new MockResponse().setBody("second"));
+        sockets.poll(10, TimeUnit.SECONDS).send("{\"type\":\"replay\",\"ref\":\"" + ref + "\"}");
+        RecordedRequest again = api.takeRequest(10, TimeUnit.SECONDS);
+        assertEquals("/again", again.getPath());
+        assertEquals("1", again.getHeader("X-A"));
+        assertEquals("{\"n\":1}", again.getBody().readUtf8());
+        String replayed = nextMessage();
+        assertContains(replayed, "\"replayed\":true");
+        assertContains(replayed, "\"text\":\"second\"");
+        assertFalse(replayed.contains("\"ref\":\"" + ref + "\""));
+    }
+
+    @Test
+    public void readsJson() {
+        java.util.Map<String, Object> expected = new java.util.LinkedHashMap<>();
+        expected.put("a", java.util.Arrays.asList(1.0, true, "\u00e9\n"));
+        expected.put("b", new java.util.LinkedHashMap<>());
+        assertEquals(expected,
+                JsonReader.read(" {\"a\":[1, true, \"\\u00e9\\n\"], \"b\":{}} "));
+        for (String wrong : new String[] {"{", "[1,]", "{\"a\" 1}", "\"open", "1 2", new String(new char[30]).replace('\0', '[') + new String(new char[30]).replace('\0', ']')}) {
+            try {
+                JsonReader.read(wrong);
+                throw new AssertionError(wrong);
+            } catch (IllegalArgumentException notJson) {
+                // Not JSON.
+            }
+        }
     }
 
     @Test

@@ -67,6 +67,7 @@ class CaptureApiTest extends ApiTest {
     void stop() throws Exception {
         turn(false, false);
         call(DELETE, "/api/capture/calls").andExpect(status().isNoContent());
+        call(PUT, "/api/capture/rules", "{\"rules\":[]}").andExpect(status().isOk());
     }
 
     private void turn(boolean running, boolean wifi) throws Exception {
@@ -87,12 +88,31 @@ class CaptureApiTest extends ApiTest {
 
     /** Connects like the phone library, which has also checked the computer's proof by now. */
     private static WebSocket connect(String token) throws Exception {
+        return connect(token, new java.util.concurrent.LinkedBlockingQueue<>());
+    }
+
+    /** @param received what the computer sends to the app */
+    private static WebSocket connect(String token, java.util.concurrent.BlockingQueue<String> received) throws Exception {
+        WebSocket.Listener listener = new WebSocket.Listener() {
+            private final StringBuilder text = new StringBuilder();
+
+            @Override
+            public java.util.concurrent.CompletionStage<?> onText(WebSocket socket, CharSequence part, boolean last) {
+                text.append(part);
+                if (last) {
+                    received.add(text.toString());
+                    text.setLength(0);
+                }
+                socket.request(1);
+                return null;
+            }
+        };
         SSLContext trusting = SSLContext.getInstance("TLS");
         TrustAnything trust = new TrustAnything();
         trusting.init(null, new TrustManager[] {trust}, new SecureRandom());
         WebSocket app = HttpClient.newBuilder().sslContext(trusting).build().newWebSocketBuilder()
                 .header("X-Reqo-Nonce", PHONE)
-                .buildAsync(URI.create("wss://127.0.0.1:" + port + "/"), new WebSocket.Listener() {})
+                .buildAsync(URI.create("wss://127.0.0.1:" + port + "/"), listener)
                 .join();
         String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(trust.seen.getEncoded()));
         app.sendText(prove(token, "app:" + fingerprint) + "\n" + PHONE + "\nCaf\u00e9 \u00b7 Pixel", true).join();
@@ -172,6 +192,70 @@ class CaptureApiTest extends ApiTest {
         call(DELETE, "/api/capture/calls").andExpect(status().isNoContent());
         call(GET, "/api/capture").andExpect(jsonPath("$.calls", empty())).andExpect(jsonPath("$.first").value(first + 2));
         call(GET, "/api/capture/calls/" + first).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void givesAppsTheRulesAndAsksThemToMakeCallsAgain() throws Exception {
+        call(PUT, "/api/capture/rules", """
+                {"rules":[
+                  {"id":"r1","method":"post","urlContains":"/orders","outcome":"MOCK","status":503,
+                   "contentType":"application/json","body":"{\\"down\\":true}","delayMs":1500},
+                  {"id":"r2","urlContains":"/pay","outcome":"FAIL","failure":"OFFLINE"},
+                  {"id":"r3","outcome":"PASS","bytesPerSecond":20000,"enabled":false}]}""")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rules[0].method").value("POST"))
+                .andExpect(jsonPath("$.rules[1].delayMs").value(0))
+                .andExpect(jsonPath("$.rules[2].enabled").value(false));
+        call(GET, "/api/capture/rules").andExpect(jsonPath("$.rules", hasSize(3)));
+        call(PUT, "/api/capture/rules", "{\"rules\":[{\"id\":\"a\",\"outcome\":\"MOCK\",\"status\":42,\"delayMs\":-1}]}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['rules[0].status']").exists())
+                .andExpect(jsonPath("$.errors['rules[0].delayMs']").exists());
+        call(PUT, "/api/capture/rules", "{\"rules\":[{\"id\":\"a\",\"outcome\":\"PASS\"},{\"id\":\"a\",\"outcome\":\"PASS\"}]}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_RULES"));
+
+        // An app gets the enabled rules once it is connected, and again whenever they change.
+        turn(true, false);
+        java.util.concurrent.BlockingQueue<String> received = new java.util.concurrent.LinkedBlockingQueue<>();
+        WebSocket app = connect(tokenOf(pairingCode()), received);
+        String rules = received.poll(10, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(JsonPath.<String>read(rules, "$.type")).isEqualTo("rules");
+        assertThat(JsonPath.<List<String>>read(rules, "$.rules[*].label")).containsExactly("Mocked 503 after 1.5 s", "Offline");
+        assertThat(JsonPath.<String>read(rules, "$.rules[0].outcome")).isEqualTo("mock");
+        assertThat(JsonPath.<String>read(rules, "$.rules[0].body")).isEqualTo("{\"down\":true}");
+        assertThat(JsonPath.<String>read(rules, "$.rules[1].failure")).isEqualTo("offline");
+        call(PUT, "/api/capture/rules", "{\"rules\":[{\"id\":\"r3\",\"outcome\":\"PASS\",\"delayMs\":2000}]}")
+                .andExpect(status().isOk());
+        rules = received.poll(10, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(JsonPath.<List<String>>read(rules, "$.rules[*].label")).containsExactly("Delayed");
+
+        app.sendText("""
+                {"method":"POST","url":"https://x.test/orders","startedAt":1,"durationMs":1500,"status":503,
+                 "responseBody":{"contentType":"application/json","text":"{}","sizeBytes":2,"truncated":false},
+                 "error":null,"ref":"7","rule":"Mocked 503 after 1.5 s","replayed":true}""", true).join();
+        app.sendText("{\"method\":\"GET\",\"url\":\"https://x.test/old\",\"status\":200}", true).join();
+        waitForCalls(2);
+        String state = state();
+        assertThat(JsonPath.<String>read(state, "$.calls[0].rule")).isEqualTo("Mocked 503 after 1.5 s");
+        assertThat(JsonPath.<Boolean>read(state, "$.calls[0].replayed")).isTrue();
+        assertThat(JsonPath.<Boolean>read(state, "$.calls[1].replayed")).isFalse();
+        int made = JsonPath.read(state, "$.calls[0].id");
+
+        call(POST, "/api/capture/calls/" + made + "/replay").andExpect(status().isNoContent());
+        String replay = received.poll(10, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(replay).isEqualTo("{\"type\":\"replay\",\"ref\":\"7\"}");
+        // Earlier libraries send no reference.
+        call(POST, "/api/capture/calls/" + (made + 1) + "/replay")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CANNOT_REPLAY"));
+        call(POST, "/api/capture/calls/999/replay").andExpect(status().isNotFound());
+
+        app.sendClose(WebSocket.NORMAL_CLOSURE, "").join();
+        waitForPhones(0);
+        call(POST, "/api/capture/calls/" + made + "/replay")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("APP_GONE"));
     }
 
     @Test
@@ -373,7 +457,7 @@ class CaptureApiTest extends ApiTest {
     void keepsWholeImagesToShowAndNothingElse() {
         java.util.function.BiFunction<String, CapturedCall.Body, String> image = (type, body) ->
                 new CapturedCall.Message("GET", "https://x.test/a.png", 0, 0, null, null, 200, null, null, body, null)
-                        .toCall(1, "App").responseImage();
+                        .toCall(1, "App", null).responseImage();
         assertThat(image.apply("png", new CapturedCall.Body("image/png", null, 7, false, "iVBORwABAg=="))).isEqualTo("iVBORwABAg==");
         assertThat(image.apply("jpeg", new CapturedCall.Body("IMAGE/JPEG; q=1", null, 7, false, "iVBORwABAg=="))).isEqualTo("iVBORwABAg==");
         assertThat(image.apply("cut", new CapturedCall.Body("image/png", null, 9, true, "iVBORwABAg=="))).isNull();
@@ -383,7 +467,7 @@ class CaptureApiTest extends ApiTest {
         assertThat(image.apply("old", new CapturedCall.Body("image/png", null, 7, false))).isNull();
         CapturedCall withRequestImage = new CapturedCall.Message("POST", "https://x.test", 0, 0, null,
                 new CapturedCall.Body("image/png", null, 7, false, "iVBORwABAg=="), null, null, null, null, "offline")
-                .toCall(2, "App");
+                .toCall(2, "App", null);
         assertThat(withRequestImage.requestBody().base64()).isNull();
         assertThat(withRequestImage.responseImage()).isNull();
     }

@@ -7,6 +7,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -54,16 +55,19 @@ class CaptureListener extends WebSocketServer {
     private final Map<String, String> refused;
     private final ObjectReader json;
     private final CompletableFuture<Void> started = new CompletableFuture<>();
+    private final Supplier<String> rules;
 
     /**
      * @param refused the apps that a person disconnected, which would otherwise connect again by themselves: their id, and
      *                their name with their address, each with that address. It outlives this listener.
+     * @param rules   the message with the rules, which every app gets once it is connected
      */
     CaptureListener(InetSocketAddress address, Pairing pairing, CaptureStore store, JsonMapper json,
-            Map<String, String> refused) throws GeneralSecurityException {
+            Map<String, String> refused, Supplier<String> rules) throws GeneralSecurityException {
         super(address, 1, List.<Draft>of(new Draft_6455(List.of(), MAX_MESSAGE_BYTES)));
         this.pairing = pairing;
         this.refused = refused;
+        this.rules = rules;
         this.fingerprint = pairing.fingerprint();
         this.store = store;
         // A number that an app leaves out counts as 0.
@@ -113,6 +117,26 @@ class CaptureListener extends WebSocketServer {
         }
     }
 
+    /** Sends a message to every connected app. */
+    void sendToAll(String message) {
+        for (WebSocket connection : getConnections()) {
+            if (connection.getAttachment() != null && connection.isOpen()) {
+                connection.send(message);
+            }
+        }
+    }
+
+    /** Sends a message to one app, if it is still connected. */
+    boolean sendTo(String id, String message) {
+        for (WebSocket connection : getConnections()) {
+            if (connection.getAttachment() instanceof App app && app.id().equals(id) && connection.isOpen()) {
+                connection.send(message);
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String host(WebSocket connection) {
         InetSocketAddress remote = connection.getRemoteSocketAddress();
         return remote == null ? "" : remote.getAddress().getHostAddress();
@@ -142,7 +166,7 @@ class CaptureListener extends WebSocketServer {
             return;
         }
         try {
-            store.add(app.name(), json.readValue(message));
+            store.add(app.name(), app.id(), json.readValue(message));
         } catch (JacksonException e) {
             // Without the cause, which would quote the captured data.
             log.warn("Ignored a captured call that could not be read");
@@ -161,6 +185,7 @@ class CaptureListener extends WebSocketServer {
             }
             connection.setAttachment(new App(matcher.group(2), matcher.group(3)));
             log.info("Connected {} from {}", matcher.group(3), host(connection));
+            connection.send(rules.get());
         } else {
             log.warn("Refused an app from {}, which did not prove that it is paired with this computer", host(connection));
             connection.close(CloseFrame.POLICY_VALIDATION, "Not paired");

@@ -46,6 +46,14 @@ describe('IPC', () => {
     for (const ids of [['1&x=2'], [], [-1], '1,2', Array(1001).fill(1)]) {
       expect(() => handlers['capture:calls'](trusted, ids)).toThrow('Invalid');
     }
+    await handlers['capture:replay'](trusted, 7);
+    expect(backend.request).toHaveBeenLastCalledWith('POST', '/api/capture/calls/7/replay');
+    expect(() => handlers['capture:replay'](trusted, '7/../../projects')).toThrow('Invalid');
+    await handlers['capture:set-rules'](trusted, [{ id: 'a', outcome: 'PASS' }]);
+    expect(backend.request).toHaveBeenLastCalledWith('PUT', '/api/capture/rules', { rules: [{ id: 'a', outcome: 'PASS' }] });
+    for (const rules of [null, {}, [1], [[]], Array(51).fill({})]) {
+      expect(() => handlers['capture:set-rules'](trusted, rules)).toThrow('Invalid rules.');
+    }
   });
 
   it('sends requests with only where they came from, by id', async () => {

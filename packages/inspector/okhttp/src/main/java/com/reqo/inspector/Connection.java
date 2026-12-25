@@ -46,6 +46,8 @@ final class Connection {
 
     // Used only on the worker.
     private final ArrayDeque<String> waiting = new ArrayDeque<>();
+    private final Rules rules = new Rules();
+    private final Replays replays = new Replays();
     private long waitingChars;
     private WebSocket attempt;
     private boolean attemptInvited;
@@ -115,10 +117,20 @@ final class Connection {
         }
         hostIndex = -1;
         delayMs = MIN_DELAY_MS;
+        rules.clear(); // Until this computer sends its own.
         tryNextHost();
     }
 
     /** Sends a finished call. Writing it as JSON also happens in the background. */
+    /** What the connected computer asked to do with calls. */
+    Rules rules() {
+        return rules;
+    }
+
+    Replays replays() {
+        return replays;
+    }
+
     void send(CapturedCall call) {
         worker.execute(() -> {
             String message = call.toJson();
@@ -206,6 +218,11 @@ final class Connection {
             }
 
             @Override
+            public void onMessage(WebSocket socket, String text) {
+                worker.execute(() -> received(socket, text));
+            }
+
+            @Override
             public void onClosing(WebSocket socket, int status, String reason) {
                 socket.close(1000, null);
                 worker.execute(() -> lost(socket));
@@ -238,12 +255,33 @@ final class Connection {
         }
     }
 
+    /** A message from the connected computer: its rules, or a call to make again. Others are ignored. */
+    private void received(WebSocket socket, String text) {
+        if (socket != open) {
+            return;
+        }
+        try {
+            Object read = JsonReader.read(text);
+            if (read instanceof java.util.Map<?, ?>) {
+                java.util.Map<?, ?> message = (java.util.Map<?, ?>) read;
+                if ("rules".equals(message.get("type"))) {
+                    rules.replace(message.get("rules"));
+                } else if ("replay".equals(message.get("type")) && message.get("ref") instanceof String) {
+                    replays.replay((String) message.get("ref"));
+                }
+            }
+        } catch (IllegalArgumentException notJson) {
+            // From a newer Reqo, perhaps.
+        }
+    }
+
     private void lost(WebSocket socket) {
         if (socket == attempt) {
             attempt = null;
             attemptInvited = false;
         } else if (socket == open) {
             open = null;
+            rules.clear();
         } else {
             return; // Reported already, or replaced.
         }

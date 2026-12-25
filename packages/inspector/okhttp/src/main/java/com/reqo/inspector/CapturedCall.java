@@ -18,6 +18,9 @@ final class CapturedCall {
     private final CapturedBody responseBody;
     private final String error;
     private final long durationMs;
+    private String ref;
+    private String rule;
+    private boolean replayed;
 
     /** A call through OkHttp. */
     CapturedCall(Request request, CapturedBody requestBody, long startedAt, Response response,
@@ -46,6 +49,18 @@ final class CapturedCall {
         this.durationMs = durationMs;
     }
 
+    /**
+     * @param ref      how the computer names the call, to make it again; null when it cannot be made again
+     * @param rule     the label of the rule that changed the call, or null
+     * @param replayed whether the computer asked for the call
+     */
+    CapturedCall marked(String ref, String rule, boolean replayed) {
+        this.ref = ref;
+        this.rule = rule;
+        this.replayed = replayed;
+        return this;
+    }
+
     String toJson() {
         Json json = new Json();
         json.beginObject();
@@ -62,6 +77,9 @@ final class CapturedCall {
             body(json, "responseBody", responseBody);
         }
         json.field("error", error);
+        json.field("ref", ref);
+        json.field("rule", rule);
+        json.field("replayed", replayed);
         json.endObject();
         return json.toString();
     }

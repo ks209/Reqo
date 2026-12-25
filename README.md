@@ -153,8 +153,14 @@ connect by a click, and USB works too. Testers need only the app's debug APK: no
 - **Open as request** puts a call into the API client to edit or send it, and **Save request** keeps it in a collection.
 - Copy a call's URL, response body, cURL command, or Kotlin code for OkHttp or Retrofit, and export the calls shown as
   a HAR file, with or without credentials.
-- Images the app receives are shown, up to 256 KB each. This needs the library's next release; earlier versions send
+- Images the app receives are shown, up to 256 KB each. This needs version 0.5.0 of the library; earlier versions send
   no image data, and their images are described instead.
+- **Rules** make the app answer calls itself with a made-up response, fail them (time out, no connection,
+  connection reset), wait before them, or slow the network down, for calls that match a method and part of the URL.
+  Start one from a call with **Change on the phone**, which also has **Replay on the phone**: the app makes the call
+  again through its own client, with its cookies and network. Calls a rule changed are marked, such as *Mocked 503*.
+  Apps forget the rules once capture stops or Reqo closes. Rules and replays need version 0.5.0 of the library and
+  OkHttp; they do not apply to Volley.
 - **Connect over USB** runs `adb reverse` for every phone and emulator on USB, and **Pair over USB** also opens the
   pairing screen on them, so the tester only taps Pair. Reqo looks for adb where Android Studio puts it
   (`ANDROID_HOME`, `ANDROID_SDK_ROOT` or the usual SDK folder), then on the PATH.

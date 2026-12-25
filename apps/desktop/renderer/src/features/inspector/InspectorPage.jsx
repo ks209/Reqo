@@ -1,4 +1,4 @@
-import { ChevronDown, Circle, Copy, Download, FolderTree, Link2, List, Pause, Play, Save, Square, Trash2 } from 'lucide-react';
+import { ChevronDown, Circle, Copy, Download, FlaskConical, FolderTree, Link2, List, Pause, Play, Save, Square, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,8 @@ import { capturedRequest } from './capturedRequest';
 import { ConnectPanel } from './ConnectPanel';
 import { toHar } from './har';
 import { NewMockDialog } from '@/features/mocks/NewMockDialog';
+import { ruleFor } from './rules';
+import { RulesDialog } from './RulesDialog';
 import { SaveCallsDialog } from './SaveCallsDialog';
 import { useCapture } from './useCapture';
 
@@ -50,6 +52,27 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
   const [connecting, setConnecting] = useState(false);
   const [notice, setNotice] = useState(null);
   const [savingAs, setSavingAs] = useState(null); // 'collection', 'workflow' or 'mock' while asking
+  const [rules, setRules] = useState([]);
+  const [editingRules, setEditingRules] = useState(null); // { draft } while the rules are shown
+  useEffect(() => {
+    if (backendStatus.state !== 'ready') return;
+    api.capture.rules().then(
+      (saved) => setRules(saved.rules),
+      () => {},
+    );
+  }, [backendStatus.state]);
+  // Shown at once, and put back if the backend refuses them.
+  const saveRules = async (next) => {
+    const before = rules;
+    setRules(next);
+    try {
+      setRules((await api.capture.setRules(next)).rules);
+    } catch (cause) {
+      setRules(before);
+      throw cause;
+    }
+  };
+  const activeRules = rules.filter(({ enabled }) => enabled).length;
   const split = useDefaultLayout({ id: 'reqo.inspector', storage: localStorage });
   const [storedView, setView] = useStoredState('reqo.inspector-view');
   const view = storedView === 'tree' ? 'tree' : 'list';
@@ -137,7 +160,7 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
             {running ? <Square className="text-destructive" /> : <Circle />}
             {running ? 'Stop' : 'Start capture'}
           </Button>
-          <label className="flex items-center gap-1.5 px-1" title="Also accept phones in the same network, not only over USB">
+          <label className="flex items-center gap-1.5 px-1 whitespace-nowrap" title="Also accept phones in the same network, not only over USB">
             <input type="checkbox" className="accent-primary" checked={wifi} onChange={(event) => changeWifi(event.target.checked)} />
             Wi-Fi
           </label>
@@ -147,6 +170,18 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
             </p>
           )}
           <span className="flex-1" />
+          {state && (
+            <Button
+              variant="ghost"
+              title="Mock, slow down or fail calls on the phone"
+              aria-label={activeRules > 0 ? `Rules, ${activeRules} on` : 'Rules'}
+              onClick={() => setEditingRules({ draft: null })}
+            >
+              <FlaskConical className={cn(activeRules > 0 && 'text-amber-500')} />
+              <span className="max-xl:sr-only">Rules</span>
+              {activeRules > 0 && <span className="text-xs text-amber-500 tabular-nums">{activeRules}</span>}
+            </Button>
+          )}
           {calls?.length > 0 && (
             <>
               <Input
@@ -305,7 +340,13 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
             />
             <Panel id="call" minSize={360}>
               {selected ? (
-                <CallDetails key={selected.id} summary={selected} onOpenRequest={onOpenRequest} />
+                <CallDetails
+                  key={selected.id}
+                  summary={selected}
+                  onOpenRequest={onOpenRequest}
+                  onMakeRule={(draft) => setEditingRules({ draft })}
+                  onNotice={setNotice}
+                />
               ) : (
                 <p className="p-4 text-muted-foreground">Choose a call to see it. Up and down move through the list.</p>
               )}
@@ -354,6 +395,9 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
           }}
         />
       )}
+      {editingRules && (
+        <RulesDialog rules={rules} draft={editingRules.draft} onSave={saveRules} onClose={() => setEditingRules(null)} />
+      )}
       {connecting && connect && (
         <Dialog open onOpenChange={() => setConnecting(false)}>
           <DialogContent className="max-h-[90vh] max-w-2xl overflow-auto">
@@ -383,6 +427,16 @@ function FilterChip({ active, onClick, children }) {
   );
 }
 
+/** What Reqo did to a call: a rule changed it, or it was made again from here. */
+function Marks({ call }) {
+  return (
+    <>
+      {call.rule && <span className="text-amber-500"> · {call.rule}</span>}
+      {call.replayed && <span className="text-sky-500"> · Replayed</span>}
+    </>
+  );
+}
+
 function CallRow({ call, active, onSelect }) {
   const { method, url, status, durationMs, app } = call;
   const { path, host } = splitUrl(url);
@@ -402,6 +456,7 @@ function CallRow({ call, active, onSelect }) {
         <span className="block truncate">{path}</span>
         <span className="block truncate text-xs text-muted-foreground">
           {host} · {app}
+          <Marks call={call} />
         </span>
       </span>
       <span className="shrink-0 text-right text-xs tabular-nums">
@@ -414,7 +469,7 @@ function CallRow({ call, active, onSelect }) {
   );
 }
 
-function CallDetails({ summary, onOpenRequest }) {
+function CallDetails({ summary, onOpenRequest, onMakeRule, onNotice }) {
   const [call, setCall] = useState(null);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(null);
@@ -453,7 +508,10 @@ function CallDetails({ summary, onOpenRequest }) {
             {summary.url}
           </p>
           <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums" aria-label="Summary">
-            <span>{summary.app}</span>
+            <span>
+              {summary.app}
+              <Marks call={summary} />
+            </span>
             <span title={new Date(summary.startedAt).toString()}>{formatTime(summary.startedAt)}</span>
             <span>{summary.durationMs} ms</span>
             {call?.requestBody && <span>Sent {formatSize(call.requestBody.sizeBytes)}</span>}
@@ -487,6 +545,29 @@ function CallDetails({ summary, onOpenRequest }) {
               {response?.body ? (
                 <DropdownMenuItem onSelect={() => copy('the response body', response.body)}>Copy response body</DropdownMenuItem>
               ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" disabled={!call} title="Replay, mock, slow down or fail it on the phone" aria-label="Change on the phone">
+                <FlaskConical />
+                <ChevronDown className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                onSelect={() =>
+                  api.capture.replay(summary.id).then(
+                    () => onNotice('Asked the app to make the call again. It appears at the top once made.'),
+                    (cause) => onNotice(cause.message),
+                  )
+                }
+              >
+                Replay on the phone
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onMakeRule(ruleFor(call, 'mock'))}>Mock this call…</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onMakeRule(ruleFor(call, 'slow'))}>Slow this call down…</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onMakeRule(ruleFor(call, 'fail'))}>Make this call fail…</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <Button variant="outline" disabled={!call} title="Edit it or send it again" onClick={() => onOpenRequest(capturedRequest(call))}>

@@ -57,6 +57,31 @@ test('shows the HTTPS calls of an app live, and opens one as a request', async (
     await page.getByRole('button', { name: 'As a list' }).click();
     await page.getByRole('button', { name: 'Formatted' }).click();
 
+    // The app answers the orders itself once a rule says so, and makes a call again when asked.
+    await page.getByRole('button', { name: 'Change on the phone' }).click();
+    await page.getByRole('menuitem', { name: 'Mock this call…' }).click();
+    await page.getByRole('spinbutton', { name: 'Status' }).fill('503');
+    await page.getByRole('textbox', { name: 'Body' }).fill('{"down":true}');
+    await page.getByRole('textbox', { name: 'URL contains' }).fill('/v1/orders');
+    await page.getByRole('button', { name: 'Save the rule' }).click();
+    await expect(page.getByRole('list', { name: 'Rules' })).toContainText('marked Mocked 503');
+    await page.screenshot({ path: testInfo.outputPath('inspector-rules.png') });
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect.poll(() => sample.output).toContain('503 {"down":true}');
+    const mocked = rows.filter({ hasText: 'Mocked 503' }).first();
+    await expect(mocked).toBeVisible();
+    await mocked.click();
+    await expect(page.getByTestId('response-status')).toContainText('503');
+    await page.getByRole('button', { name: 'Rules, 1 on' }).click();
+    await page.getByRole('checkbox', { name: /^Use the rule/ }).uncheck();
+    await page.getByRole('button', { name: 'Done' }).click();
+
+    await rows.filter({ hasText: '/v1/missing/1' }).click();
+    await page.getByRole('button', { name: 'Change on the phone' }).click();
+    await page.getByRole('menuitem', { name: 'Replay on the phone' }).click();
+    await expect(rows.filter({ hasText: 'Replayed' }).filter({ hasText: '/v1/missing/1' })).toBeVisible();
+    await rows.filter({ hasText: '/v1/orders?page=1' }).click();
+
     await page.getByRole('tab', { name: 'Request' }).click();
     await expect(page.getByText('Bearer sample-token')).toHaveCount(0);
     await page.getByRole('button', { name: 'Show credentials' }).click();

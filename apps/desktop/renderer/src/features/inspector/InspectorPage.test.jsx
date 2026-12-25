@@ -321,6 +321,76 @@ describe('Network inspector', () => {
     expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('.url("https://api.test/items/1?a=1")'));
   });
 
+  it('keeps rules that mock, slow down or fail calls on the phone', async () => {
+    const bridge = await start();
+    await user.click(screen.getByRole('button', { name: 'Rules' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rules for the phone' });
+    expect(dialog).toHaveTextContent('No rules yet.');
+    await user.click(within(dialog).getByRole('button', { name: 'Add a rule' }));
+    await user.type(screen.getByRole('textbox', { name: 'URL contains' }), '/pay');
+    await user.click(screen.getByRole('radio', { name: 'Fail' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'How it fails' }), 'OFFLINE');
+    expect(screen.getByText('Calls it changes are marked Offline.')).toBeInTheDocument();
+
+    // The backend's objections are shown, and nothing is lost.
+    bridge.capture.setRules.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'VALIDATION_FAILED', message: 'The request is not valid.', fields: { 'rules[0].delayMs': 'must be at most 120000' } },
+    });
+    await user.click(screen.getByRole('button', { name: 'Save the rule' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The request is not valid. delayMs must be at most 120000');
+    await user.click(screen.getByRole('button', { name: 'Save the rule' }));
+    const list = await screen.findByRole('list', { name: 'Rules' });
+    expect(list).toHaveTextContent('Calls to URLs with /pay');
+    expect(list).toHaveTextContent('no connection · marked Offline');
+    expect(bridge.capture.setRules).toHaveBeenLastCalledWith([
+      expect.objectContaining({ urlContains: '/pay', outcome: 'FAIL', failure: 'OFFLINE', enabled: true }),
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Rules, 1 on' }));
+
+    await user.click(screen.getByRole('checkbox', { name: 'Use the rule: Calls to URLs with /pay' }));
+    expect(bridge.capture.setRules).toHaveBeenLastCalledWith([expect.objectContaining({ enabled: false })]);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Rules' }));
+    await user.click(screen.getByRole('button', { name: 'Delete the rule: Calls to URLs with /pay' }));
+    expect(bridge.capture.setRules).toHaveBeenLastCalledWith([]);
+  });
+
+  it('replays or mocks a call on the phone, and marks what Reqo changed', async () => {
+    const bridge = await start({ captured: [call(1), call(2, { rule: 'Mocked 503', replayed: true })] });
+    await waitFor(() => expect(calls()).toHaveLength(2));
+    expect(calls()[0]).toHaveTextContent('Mocked 503');
+    expect(calls()[0]).toHaveTextContent('Replayed');
+    expect(calls()[1]).not.toHaveTextContent('Replayed');
+
+    await user.click(calls()[1]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change on the phone' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Change on the phone' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Replay on the phone' }));
+    expect(bridge.capture.replay).toHaveBeenCalledWith(1);
+    expect(await screen.findByText(/^Asked the app to make the call again/)).toBeInTheDocument();
+    bridge.capture.replay.mockResolvedValueOnce({ ok: false, error: { code: 'APP_GONE', message: 'The app that made this call is no longer connected.' } });
+    await user.click(screen.getByRole('button', { name: 'Change on the phone' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Replay on the phone' }));
+    expect(await screen.findByText('The app that made this call is no longer connected.')).toBeInTheDocument();
+
+    // A mock starts as the call's own response, to change.
+    await user.click(screen.getByRole('button', { name: 'Change on the phone' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Mock this call…' }));
+    expect(screen.getByRole('dialog', { name: 'New rule' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'URL contains' })).toHaveValue('https://api.test/items/1');
+    expect(screen.getByRole('combobox', { name: 'Method' })).toHaveValue('GET');
+    expect(screen.getByRole('textbox', { name: 'Body' })).toHaveValue('{"ok":true}');
+    await user.clear(screen.getByRole('spinbutton', { name: 'Status' }));
+    await user.type(screen.getByRole('spinbutton', { name: 'Status' }), '503');
+    await user.click(screen.getByRole('button', { name: 'Save the rule' }));
+    expect(bridge.capture.setRules).toHaveBeenLastCalledWith([
+      expect.objectContaining({ method: 'GET', urlContains: 'https://api.test/items/1', outcome: 'MOCK', status: 503, body: '{"ok":true}' }),
+    ]);
+    expect(await screen.findByRole('list', { name: 'Rules' })).toHaveTextContent('answer 503 · marked Mocked 503');
+  });
+
   it('shows an image the app received', async () => {
     const image = call(1, { responseImage: 'iVBORw0KGgo=' });
     image.response = { ...image.response, contentType: 'image/png', body: null };

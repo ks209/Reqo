@@ -54,6 +54,8 @@ class CaptureService {
     private boolean wifi;
     private String pairingCode;
     private String pairingLink;
+    /** Kept while Reqo runs, also while capture is off. */
+    private volatile List<CaptureRule> rules = List.of();
 
     CaptureService(CaptureProperties properties, PairingService pairings, CaptureStore store, JsonMapper json) {
         this.properties = properties;
@@ -193,13 +195,49 @@ class CaptureService {
         store.clear();
     }
 
+    List<CaptureRule> rules() {
+        return rules;
+    }
+
+    /** Replaces the rules, and gives them to the connected apps at once. */
+    synchronized List<CaptureRule> setRules(List<CaptureRule> wanted) {
+        if (wanted.stream().map(CaptureRule::id).distinct().count() != wanted.size()) {
+            throw problem(HttpStatus.BAD_REQUEST, "INVALID_RULES", "Each rule needs its own id.", null);
+        }
+        rules = List.copyOf(wanted);
+        if (listener != null) {
+            listener.sendToAll(rulesMessage());
+        }
+        return rules;
+    }
+
+    private String rulesMessage() {
+        List<Object> enabled = rules.stream().filter(CaptureRule::enabled).<Object>map(CaptureRule::forApp).toList();
+        return json.writeValueAsString(Map.of("type", "rules", "rules", enabled));
+    }
+
+    /** Asks the app that made a call to make it again, the same way. It is captured as a new call. */
+    synchronized void replay(long id) {
+        CapturedCall call = call(id);
+        if (call.ref() == null || call.phone() == null) {
+            throw problem(HttpStatus.CONFLICT, "CANNOT_REPLAY",
+                    "This call cannot be made again on the phone. It needs version 0.5.0 of the Reqo library, and OkHttp.",
+                    null);
+        }
+        String message = json.writeValueAsString(Map.of("type", "replay", "ref", call.ref()));
+        if (listener == null || !listener.sendTo(call.phone(), message)) {
+            throw problem(HttpStatus.CONFLICT, "APP_GONE",
+                    "The app that made this call is no longer connected, or has restarted since.", null);
+        }
+    }
+
     private void open(Pairing pairing, boolean overWifi) {
         InetSocketAddress address = overWifi
                 ? new InetSocketAddress(properties.port())
                 : new InetSocketAddress("127.0.0.1", properties.port());
         CaptureListener next = null;
         try {
-            next = new CaptureListener(address, pairing, store, json, refusedPhones);
+            next = new CaptureListener(address, pairing, store, json, refusedPhones, this::rulesMessage);
             next.open();
             pairingCode = "reqo:1:" + properties.port() + ":" + pairing.token();
             pairingLink = link(pairingCode, overWifi ? addresses() : List.of());

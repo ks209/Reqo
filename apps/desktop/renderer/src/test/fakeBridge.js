@@ -243,6 +243,12 @@ export function installWorkspaceBridge({
         return ok(null);
       }),
       resetPairing: vi.fn(async () => ok(null)),
+      rules: vi.fn(async () => ok({ rules: state.captureRules ?? [] })),
+      setRules: vi.fn(async (rules) => {
+        state.captureRules = rules.map((rule) => ({ enabled: true, ...rule }));
+        return ok({ rules: state.captureRules });
+      }),
+      replay: vi.fn(async () => ok(null)),
       connectUsb: vi.fn(async () => ok([{ serial: 'emulator-5554', name: 'Emulator', connected: true, problem: null }, { serial: 'ZY22', name: 'ZY22', connected: false, problem: 'Allow USB debugging on the phone, then try again.' }])),
       useCode: vi.fn(async (code) => {
         state.capture = { ...state.capture, code };

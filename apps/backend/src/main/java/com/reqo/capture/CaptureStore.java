@@ -20,8 +20,13 @@ class CaptureStore {
     private long size;
 
     synchronized void add(String app, CapturedCall.Message message) {
+        add(app, null, message);
+    }
+
+    /** @param phone the connection it came over */
+    synchronized void add(String app, String phone, CapturedCall.Message message) {
         latest++;
-        CapturedCall call = message.toCall(latest, app);
+        CapturedCall call = message.toCall(latest, app, phone);
         calls.put(latest, call);
         size += call.size();
         while (calls.size() > MAX_CALLS || (size > MAX_SIZE && calls.size() > 1)) {

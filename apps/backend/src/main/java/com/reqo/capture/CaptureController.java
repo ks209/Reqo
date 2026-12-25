@@ -26,6 +26,8 @@ class CaptureController {
 
     record Address(@NotNull @Size(max = 100) String address) {}
 
+    record Rules(@NotNull @Size(max = 50) List<@Valid @NotNull CaptureRule> rules) {}
+
     private final CaptureService service;
 
     CaptureController(CaptureService service) {
@@ -83,6 +85,22 @@ class CaptureController {
     @GetMapping("/calls")
     List<CapturedCall> calls(@RequestParam @Size(max = CaptureStore.MAX_CALLS) List<Long> ids) {
         return service.calls(ids);
+    }
+
+    @PostMapping("/calls/{id}/replay")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void replay(@PathVariable long id) {
+        service.replay(id);
+    }
+
+    @GetMapping("/rules")
+    Rules rules() {
+        return new Rules(service.rules());
+    }
+
+    @PutMapping("/rules")
+    Rules setRules(@Valid @RequestBody Rules rules) {
+        return new Rules(service.setRules(rules.rules()));
     }
 
     @GetMapping("/calls/{id}")

@@ -222,6 +222,10 @@ function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES, transf
     'capture:disconnect-phone': (phoneId) => backend.request('DELETE', `/api/capture/phones/${phone(phoneId)}`),
     'capture:call': (callId) => backend.request('GET', `/api/capture/calls/${count(callId)}`),
     'capture:clear': () => backend.request('DELETE', '/api/capture/calls'),
+    // Rules that the connected apps apply to their calls. The backend checks each one.
+    'capture:rules': () => backend.request('GET', '/api/capture/rules'),
+    'capture:set-rules': (rules) => backend.request('PUT', '/api/capture/rules', { rules: ruleList(rules) }),
+    'capture:replay': (callId) => backend.request('POST', `/api/capture/calls/${count(callId)}/replay`),
     'capture:calls': (callIds) => backend.request('GET', `/api/capture/calls?ids=${counts(callIds).join(',')}`),
     // The user picks the folder or file in a dialog each time, so the page names no path.
     // Gives the folder written to, or null when the user cancelled.
@@ -331,6 +335,13 @@ function count(value) {
 function counts(values) {
   if (!Array.isArray(values) || values.length === 0 || values.length > 1000) throw new Error('Invalid list.');
   return values.map(count);
+}
+
+function ruleList(rules) {
+  if (!Array.isArray(rules) || rules.length > 50 || !rules.every((rule) => rule && typeof rule === 'object' && !Array.isArray(rule))) {
+    throw new Error('Invalid rules.');
+  }
+  return rules;
 }
 
 function text(value) {

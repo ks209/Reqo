@@ -15,6 +15,7 @@ import okio.BufferedSource;
 import okio.ForwardingSink;
 import okio.ForwardingSource;
 import okio.Okio;
+import okio.Throttler;
 
 /**
  * Copies each call while it passes. Bodies are copied as the app sends and reads them, never read ahead, so streaming,
@@ -31,6 +32,10 @@ final class CaptureInterceptor implements Interceptor {
     @Override
     public Response intercept(Chain chain) throws IOException {
         Request request = chain.request();
+        Rules.Rule rule = connection.rules().match(request);
+        boolean replayed = connection.replays().isReplay(chain.call());
+        String ref = connection.replays().remember(chain.call());
+        String label = rule == null ? null : rule.label;
         RequestBody body = request.body();
         CapturedBody sent = body == null ? null : new CapturedBody(body.contentType(), request.headers());
         Request forwarded = body == null
@@ -41,26 +46,56 @@ final class CaptureInterceptor implements Interceptor {
         long start = System.nanoTime();
         Response response;
         try {
-            response = chain.proceed(forwarded);
+            if (rule != null) {
+                rule.delay();
+                if (rule.outcome.equals("fail")) {
+                    throw rule.failure(request);
+                }
+            }
+            if (rule != null && rule.outcome.equals("mock")) {
+                writeAway(forwarded.body()); // The app sends nothing, but the body it would send is captured.
+                response = rule.mock(request);
+            } else {
+                response = chain.proceed(forwarded);
+            }
         } catch (IOException | RuntimeException e) {
-            connection.send(new CapturedCall(request, sent, startedAt, null, null, describe(e), since(start)));
+            connection.send(new CapturedCall(request, sent, startedAt, null, null, describe(e), since(start))
+                    .marked(ref, label, replayed));
             throw e;
         }
 
         ResponseBody responseBody = response.body();
         if (responseBody == null || response.code() == 101) { // 101 hands the connection over to a WebSocket
-            connection.send(new CapturedCall(request, sent, startedAt, response, null, null, since(start)));
+            connection.send(new CapturedCall(request, sent, startedAt, response, null, null, since(start))
+                    .marked(ref, label, replayed));
             return response;
+        }
+        if (rule != null && rule.bytesPerSecond > 0) {
+            Throttler throttler = new Throttler();
+            // In small steps, as a slow network gives them, rather than a burst and then a wait.
+            long step = Math.max(1, Math.min(8192, rule.bytesPerSecond / 10));
+            throttler.bytesPerSecond(rule.bytesPerSecond, step, Math.max(step, Math.min(65536, rule.bytesPerSecond / 4)));
+            responseBody = ResponseBody.create(Okio.buffer(throttler.source(responseBody.source())),
+                    responseBody.contentType(), responseBody.contentLength());
         }
         CapturedBody received = new CapturedBody(responseBody.contentType(), response.headers());
         AtomicBoolean done = new AtomicBoolean();
         Finish finish = error -> {
             if (done.compareAndSet(false, true)) {
                 String reason = error == null ? null : describe(error);
-                connection.send(new CapturedCall(request, sent, startedAt, response, received, reason, since(start)));
+                connection.send(new CapturedCall(request, sent, startedAt, response, received, reason, since(start))
+                        .marked(ref, label, replayed));
             }
         };
         return response.newBuilder().body(new CopiedResponseBody(responseBody, received, finish)).build();
+    }
+
+    private static void writeAway(RequestBody body) throws IOException {
+        if (body != null && !body.isDuplex()) {
+            BufferedSink nowhere = Okio.buffer(Okio.blackhole());
+            body.writeTo(nowhere);
+            nowhere.flush();
+        }
     }
 
     private static long since(long start) {
