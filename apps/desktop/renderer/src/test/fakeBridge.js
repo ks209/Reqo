@@ -25,6 +25,7 @@ export function installWorkspaceBridge({
   workflows = [],
   mocks = [],
   captured = [],
+  frames = {}, // the messages of captured WebSockets, by call id
   history = [],
   runs = [],
 } = {}) {
@@ -37,6 +38,7 @@ export function installWorkspaceBridge({
     mockLog: [],
     peeks: {},
     captured,
+    frames,
     history, // sent requests in full, newest first
     runs, // runs in full, newest first; `finishRun` decides how a started one ends
     finishRun: null,
@@ -249,6 +251,7 @@ export function installWorkspaceBridge({
         return ok({ rules: state.captureRules });
       }),
       replay: vi.fn(async () => ok(null)),
+      frames: vi.fn(async (id) => ok(state.frames?.[id] ?? [])),
       connectUsb: vi.fn(async () => ok([{ serial: 'emulator-5554', name: 'Emulator', connected: true, problem: null }, { serial: 'ZY22', name: 'ZY22', connected: false, problem: 'Allow USB debugging on the phone, then try again.' }])),
       useCode: vi.fn(async (code) => {
         state.capture = { ...state.capture, code };

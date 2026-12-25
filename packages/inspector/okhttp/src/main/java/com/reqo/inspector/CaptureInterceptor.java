@@ -66,8 +66,9 @@ final class CaptureInterceptor implements Interceptor {
 
         ResponseBody responseBody = response.body();
         if (responseBody == null || response.code() == 101) { // 101 hands the connection over to a WebSocket
+            SocketCapture.Tag socket = request.tag(SocketCapture.Tag.class);
             connection.send(new CapturedCall(request, sent, startedAt, response, null, null, since(start))
-                    .marked(ref, label, replayed));
+                    .marked(ref, label, replayed).socket(socket == null ? null : socket.id));
             return response;
         }
         if (rule != null && rule.bytesPerSecond > 0) {
@@ -96,6 +97,10 @@ final class CaptureInterceptor implements Interceptor {
             body.writeTo(nowhere);
             nowhere.flush();
         }
+    }
+
+    Connection connection() {
+        return connection;
     }
 
     private static long since(long start) {

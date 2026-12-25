@@ -110,6 +110,7 @@ contextBridge.exposeInMainWorld('reqo', {
     rules: operation('capture:rules'),
     setRules: operation('capture:set-rules'),
     replay: operation('capture:replay'),
+    frames: operation('capture:frames'),
     useCode: operation('capture:use-code'),
     connectAddress: operation('capture:connect-address'),
     connectPhone: operation('capture:connect-phone'),

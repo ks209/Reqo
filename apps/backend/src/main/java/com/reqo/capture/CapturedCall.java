@@ -14,10 +14,11 @@ import java.util.List;
  * @param ref      how that app names it, or null when the app cannot make it again
  * @param rule     what a rule did to it, such as "Mocked 503", or null
  * @param replayed whether it was made again from Reqo
+ * @param socket   how the app names the WebSocket that this call opened, whose messages the store keeps; or null
  */
 record CapturedCall(long id, String app, String method, String url, long startedAt, long durationMs,
         List<SendResult.Header> requestHeaders, Body requestBody, SendResult.Response response, String error,
-        String responseImage, String phone, String ref, String rule, boolean replayed) {
+        String responseImage, String phone, String ref, String rule, boolean replayed, String socket) {
 
     /**
      * @param text   null if the body is not text
@@ -54,19 +55,19 @@ record CapturedCall(long id, String app, String method, String url, long started
 
     /** One line of the list. */
     record Summary(long id, String app, String method, String url, long startedAt, long durationMs, Integer status,
-            boolean failed, String rule, boolean replayed) {}
+            boolean failed, String rule, boolean replayed, boolean socket) {}
 
     /** What an app sends. Everything in it comes from outside, so nothing is taken for granted. */
     record Message(String method, String url, long startedAt, long durationMs, List<SendResult.Header> requestHeaders,
             Body requestBody, Integer status, String reason, List<SendResult.Header> responseHeaders,
-            Body responseBody, String error, String ref, String rule, Boolean replayed) {
+            Body responseBody, String error, String ref, String rule, Boolean replayed, String socket) {
 
         /** As earlier versions of the phone library send it. */
         Message(String method, String url, long startedAt, long durationMs, List<SendResult.Header> requestHeaders,
                 Body requestBody, Integer status, String reason, List<SendResult.Header> responseHeaders,
                 Body responseBody, String error) {
             this(method, url, startedAt, durationMs, requestHeaders, requestBody, status, reason, responseHeaders,
-                    responseBody, error, null, null, null);
+                    responseBody, error, null, null, null, null);
         }
 
         CapturedCall toCall(long id, String app, String phone) {
@@ -75,7 +76,8 @@ record CapturedCall(long id, String app, String method, String url, long started
                     headers(responseHeaders), body.contentType(), body.text(), body.truncated(), body.sizeBytes(), durationMs);
             return new CapturedCall(id, app, orEmpty(method), orEmpty(url), startedAt, durationMs,
                     headers(requestHeaders), requestBody == null ? null : requestBody.withoutBase64(), response, error,
-                    status == null ? null : body.image(), phone, cut(ref, 40), cut(rule, 100), Boolean.TRUE.equals(replayed));
+                    status == null ? null : body.image(), phone, cut(ref, 40), cut(rule, 100), Boolean.TRUE.equals(replayed),
+                    socket == null || socket.length() > 40 ? null : socket);
         }
 
         private static List<SendResult.Header> headers(List<SendResult.Header> headers) {
@@ -96,7 +98,7 @@ record CapturedCall(long id, String app, String method, String url, long started
 
     Summary summary() {
         return new Summary(id, app, method, url, startedAt, durationMs, response == null ? null : response.status(),
-                error != null, rule, replayed);
+                error != null, rule, replayed, socket != null);
     }
 
     /** Roughly how much memory it takes. */

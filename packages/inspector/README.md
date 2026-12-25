@@ -63,6 +63,29 @@ Volley and OkHttp share one connection, named by the first of them to start.
 
 Not captured: calls with Android's `HttpURLConnection` outside Volley, such as Spring's `RestTemplate`.
 
+### WebSockets
+
+Open the socket through Reqo, with the client that has Reqo's interceptor. Reqo then shows each message as it is sent
+or received, and how the socket ended. The listener gets the same socket, so messages sent from there are shown too:
+
+```kotlin
+val socket = Reqo.newWebSocket(client, request, listener)
+```
+
+Without the interceptor, as in release builds, it is `client.newWebSocket(request, listener)`.
+
+### Apps that use gRPC
+
+Add Reqo's interceptor to the channel. Each call is shown with its messages, as JSON when the app has protobuf's JSON
+printer (`com.google.protobuf:protobuf-java-util`) and as text otherwise, its metadata and its status. The status is
+also shown as the HTTP status that means the same, such as 404 for NOT_FOUND:
+
+```kotlin
+ManagedChannelBuilder.forTarget("api.example.com:443").intercept(ReqoGrpc.interceptor("My app", BuildConfig.DEBUG))
+```
+
+The app needs gRPC itself, `io.grpc:grpc-api`, which every gRPC app has. Binary metadata, ending in `-bin`, is left out.
+
 ### Notes
 
 The library adds a small screen to the app's manifest, for the pairing link. It opens only for that link, and closes
@@ -121,7 +144,11 @@ Whoever has the code can see the calls, so keep it out of version control.
   connect again, at most every 10 seconds.
 - It uses only classes that Android 5 has. The build checks that.
 
-Not captured: traffic that uses neither OkHttp nor Volley, such as WebView, and the messages of WebSockets.
+- While Reqo is connected, it can make the app answer, slow down or fail calls, or make a call again, as Rules in the
+  Inspector say. The app forgets the rules once Reqo is gone. This works for OkHttp, not for Volley or gRPC.
+
+Not captured: traffic that uses neither OkHttp, Volley nor gRPC, such as WebView, and the messages of WebSockets that
+are not opened through `Reqo.newWebSocket`.
 
 ## Release a new version
 

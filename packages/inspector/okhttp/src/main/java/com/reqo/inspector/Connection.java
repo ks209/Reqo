@@ -48,6 +48,7 @@ final class Connection {
     private final ArrayDeque<String> waiting = new ArrayDeque<>();
     private final Rules rules = new Rules();
     private final Replays replays = new Replays();
+    private final java.util.concurrent.atomic.AtomicLong sockets = new java.util.concurrent.atomic.AtomicLong();
     private long waitingChars;
     private WebSocket attempt;
     private boolean attemptInvited;
@@ -131,9 +132,24 @@ final class Connection {
         return replays;
     }
 
+    /** A name for a new WebSocket of this app. */
+    String nextSocket() {
+        return Long.toString(sockets.incrementAndGet());
+    }
+
     void send(CapturedCall call) {
+        send(call::toJson);
+    }
+
+    /** A message made later. Android's own Supplier needs a newer version than the library supports. */
+    interface Message {
+        String make();
+    }
+
+    /** Sends a message, which is made on the connection's own thread. */
+    void send(Message make) {
         worker.execute(() -> {
-            String message = call.toJson();
+            String message = make.make();
             if (open != null && open.queueSize() < MAX_WAITING_CHARS && open.send(message)) {
                 return;
             }

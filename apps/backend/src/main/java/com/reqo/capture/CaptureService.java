@@ -195,6 +195,10 @@ class CaptureService {
         store.clear();
     }
 
+    /** A message to the apps, with "type" first, as the phone library writes its own. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private record ToApp(String type, List<Object> rules, String ref) {}
+
     List<CaptureRule> rules() {
         return rules;
     }
@@ -213,7 +217,11 @@ class CaptureService {
 
     private String rulesMessage() {
         List<Object> enabled = rules.stream().filter(CaptureRule::enabled).<Object>map(CaptureRule::forApp).toList();
-        return json.writeValueAsString(Map.of("type", "rules", "rules", enabled));
+        return json.writeValueAsString(new ToApp("rules", enabled, null));
+    }
+
+    List<Frame> frames(long id) {
+        return store.frames(id).orElseThrow(() -> new NotFoundException("Captured call", String.valueOf(id)));
     }
 
     /** Asks the app that made a call to make it again, the same way. It is captured as a new call. */
@@ -224,7 +232,7 @@ class CaptureService {
                     "This call cannot be made again on the phone. It needs version 0.5.0 of the Reqo library, and OkHttp.",
                     null);
         }
-        String message = json.writeValueAsString(Map.of("type", "replay", "ref", call.ref()));
+        String message = json.writeValueAsString(new ToApp("replay", null, call.ref()));
         if (listener == null || !listener.sendTo(call.phone(), message)) {
             throw problem(HttpStatus.CONFLICT, "APP_GONE",
                     "The app that made this call is no longer connected, or has restarted since.", null);

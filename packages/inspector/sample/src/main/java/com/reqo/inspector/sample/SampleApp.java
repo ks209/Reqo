@@ -10,6 +10,8 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
 import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -31,6 +33,14 @@ public final class SampleApp {
         MockWebServer server = startServer(certificate);
         OkHttpClient client = client(certificate, args.length > 0 ? args[0] : "");
         String base = "https://localhost:" + server.getPort();
+        // Live prices over a WebSocket, which Reqo shows message by message.
+        WebSocket live = Reqo.newWebSocket(client, new Request.Builder().url(base + "/v1/live").build(),
+                new WebSocketListener() {
+                    @Override
+                    public void onMessage(WebSocket socket, String text) {
+                        System.out.println("live " + text);
+                    }
+                });
 
         for (int i = 1; ; i++) {
             call(client, new Request.Builder().url(base + "/v1/login")
@@ -38,6 +48,7 @@ public final class SampleApp {
             call(client, new Request.Builder().url(base + "/v1/orders?page=" + i).header("Authorization", "Bearer sample-token"));
             call(client, new Request.Builder().url(base + "/v1/missing/" + i).delete());
             call(client, new Request.Builder().url(base + "/v1/avatar.png"));
+            live.send("{\"subscribe\":\"prices\",\"round\":" + i + "}");
             Thread.sleep(2000);
         }
     }
@@ -75,6 +86,14 @@ public final class SampleApp {
                 MockResponse response = new MockResponse().setHeader("Content-Type", "application/json");
                 if (request.getPath().startsWith("/v1/login")) {
                     return response.setHeader("Set-Cookie", "session=sample").setBody("{\"token\":\"sample-token\"}");
+                }
+                if (request.getPath().startsWith("/v1/live")) {
+                    return new MockResponse().withWebSocketUpgrade(new WebSocketListener() {
+                        @Override
+                        public void onMessage(WebSocket socket, String text) {
+                            socket.send("{\"tea\":4.5,\"cake\":3}");
+                        }
+                    });
                 }
                 if (request.getPath().startsWith("/v1/avatar.png")) {
                     return new MockResponse().setHeader("Content-Type", "image/png").setBody(new okio.Buffer().write(AVATAR));

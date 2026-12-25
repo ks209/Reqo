@@ -50,6 +50,12 @@ test('shows the HTTPS calls of an app live, and opens one as a request', async (
     await rows.filter({ hasText: '/v1/avatar.png' }).first().click();
     await expect(page.getByRole('img', { name: 'Response image' })).toBeVisible();
     await expect(page.getByText('image/png · 1 × 1')).toBeVisible();
+    // The messages of a WebSocket, as they come.
+    await rows.filter({ hasText: '/v1/live' }).click();
+    const messages = page.getByRole('list', { name: 'Messages' });
+    await expect(messages.getByRole('listitem').filter({ hasText: '"subscribe":"prices"' }).first()).toBeVisible();
+    await expect(messages.getByRole('listitem').filter({ hasText: '"tea":4.5' }).first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('inspector-websocket.png') });
     await rows.filter({ hasText: '/v1/orders?page=1' }).click();
     await page.getByRole('button', { name: 'By endpoint' }).click();
     await expect(page.getByRole('tree', { name: 'Calls by endpoint' })).toContainText('/v1/orders');

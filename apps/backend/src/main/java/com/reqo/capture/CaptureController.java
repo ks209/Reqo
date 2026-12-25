@@ -93,6 +93,12 @@ class CaptureController {
         service.replay(id);
     }
 
+    /** The messages of the WebSocket that a call opened. */
+    @GetMapping("/calls/{id}/frames")
+    List<Frame> frames(@PathVariable long id) {
+        return service.frames(id);
+    }
+
     @GetMapping("/rules")
     Rules rules() {
         return new Rules(service.rules());

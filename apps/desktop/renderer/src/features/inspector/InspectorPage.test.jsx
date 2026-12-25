@@ -391,6 +391,57 @@ describe('Network inspector', () => {
     expect(await screen.findByRole('list', { name: 'Rules' })).toHaveTextContent('answer 503 · marked Mocked 503');
   });
 
+  it('shows the messages of a WebSocket as they come', async () => {
+    const socket = call(1, { socket: '3', url: 'wss://api.test/live' });
+    socket.response = { ...socket.response, status: 101, reason: 'Switching Protocols', body: '' };
+    const bridge = await start({
+      captured: [socket],
+      frames: {
+        1: [
+          { direction: 'sent', at: 0, text: '{"subscribe":"orders"}', base64: null, sizeBytes: 22, truncated: false },
+          { direction: 'received', at: 5, text: null, base64: 'AQI=', sizeBytes: 2, truncated: false },
+        ],
+      },
+    });
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    expect(calls()[0]).toHaveTextContent('WebSocket');
+    await user.click(calls()[0]);
+    const messages = await screen.findByRole('list', { name: 'Messages' });
+    expect(within(messages).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(messages).getByLabelText('Sent').closest('li')).toHaveTextContent('{"subscribe":"orders"}');
+    expect(within(messages).getByLabelText('Received').closest('li')).toHaveTextContent('Bytes, as base64: AQI=');
+    expect(screen.getByText('2 messages, open')).toBeInTheDocument();
+
+    // More come until the socket ends.
+    bridge.state.frames[1] = [
+      ...bridge.state.frames[1],
+      { direction: 'received', at: 9, text: '{"order":7}', base64: null, sizeBytes: 11, truncated: false },
+      { direction: 'closed', at: 10, text: '1000 done', base64: null, sizeBytes: 9, truncated: false },
+    ];
+    expect(await screen.findByText('3 messages', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(within(messages).getByLabelText('Closed').closest('li')).toHaveTextContent('1000 done');
+    await user.type(screen.getByRole('textbox', { name: 'Filter messages' }), 'order');
+    expect(within(messages).getAllByRole('listitem')).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: 'Handshake' }));
+    expect(await screen.findByTestId('response-status')).toHaveTextContent('101');
+  });
+
+  it('shows gRPC calls without offering to send them as HTTP', async () => {
+    const grpc = call(1, { method: 'GRPC', url: 'grpc://api.test/shop.Orders/Get' });
+    grpc.response = { ...grpc.response, status: 404, reason: 'NOT_FOUND', headers: [{ name: 'grpc-status', value: '5' }] };
+    await start({ captured: [grpc] });
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    expect(calls()[0]).toHaveTextContent('/shop.Orders/Get');
+    await user.click(calls()[0]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'Open as request' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save request' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(await screen.findByRole('menuitem', { name: 'Copy URL' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Copy as cURL' })).not.toBeInTheDocument();
+  });
+
   it('shows an image the app received', async () => {
     const image = call(1, { responseImage: 'iVBORw0KGgo=' });
     image.response = { ...image.response, contentType: 'image/png', body: null };

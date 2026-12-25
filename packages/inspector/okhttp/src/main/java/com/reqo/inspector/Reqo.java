@@ -55,6 +55,30 @@ public final class Reqo {
         return new CaptureInterceptor(connection(code.text, appName, Computers.of(code)));
     }
 
+    /**
+     * Opens a WebSocket like {@code client.newWebSocket(request, listener)}, and copies its messages to Reqo when the
+     * client has Reqo's interceptor. Without it, as in release builds, it is just {@code client.newWebSocket}.
+     *
+     * @return the socket to send with. The listener gets the same one.
+     */
+    public static okhttp3.WebSocket newWebSocket(okhttp3.OkHttpClient client, okhttp3.Request request,
+            okhttp3.WebSocketListener listener) {
+        Connection connection = null;
+        for (Interceptor interceptor : client.interceptors()) {
+            if (interceptor instanceof CaptureInterceptor) {
+                connection = ((CaptureInterceptor) interceptor).connection();
+            }
+        }
+        if (connection == null) {
+            return client.newWebSocket(request, listener);
+        }
+        String id = connection.nextSocket();
+        SocketCapture capture = new SocketCapture(connection, id, listener);
+        okhttp3.Request tagged = request.newBuilder().tag(SocketCapture.Tag.class, new SocketCapture.Tag(id)).build();
+        capture.attach(client.newWebSocket(tagged, capture));
+        return capture;
+    }
+
     /** The connection to the computers this phone was paired with, which every client of the app shares. */
     static Connection paired(String appName) {
         return connection(PAIRED, appName, Computers.onThisPhone());

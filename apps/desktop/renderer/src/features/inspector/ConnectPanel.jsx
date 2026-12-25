@@ -131,6 +131,10 @@ export function ConnectPanel({ capture }) {
             name="the Volley stack"
             code={`Volley.newRequestQueue(context, ReqoVolley.stack("My app", BuildConfig.DEBUG))`}
           />
+          <p>To see a WebSocket's messages, open it through Reqo, with the same client:</p>
+          <Code name="the WebSocket line" code={`val socket = Reqo.newWebSocket(client, request, listener)`} />
+          <p>For gRPC, add Reqo's interceptor to the channel:</p>
+          <Code name="the gRPC interceptor" code={`.intercept(ReqoGrpc.interceptor("My app", BuildConfig.DEBUG))`} />
           <p>
             Nothing secret goes into the app: give testers the debug APK, and each pairs their phone with the QR code. Apps
             that target Android 17 also need the ACCESS_LOCAL_NETWORK permission for Wi-Fi.

@@ -21,6 +21,7 @@ final class CapturedCall {
     private String ref;
     private String rule;
     private boolean replayed;
+    private String socket;
 
     /** A call through OkHttp. */
     CapturedCall(Request request, CapturedBody requestBody, long startedAt, Response response,
@@ -61,6 +62,12 @@ final class CapturedCall {
         return this;
     }
 
+    /** @param socket how the app names the WebSocket that this call opened, or null */
+    CapturedCall socket(String socket) {
+        this.socket = socket;
+        return this;
+    }
+
     String toJson() {
         Json json = new Json();
         json.beginObject();
@@ -80,6 +87,9 @@ final class CapturedCall {
         json.field("ref", ref);
         json.field("rule", rule);
         json.field("replayed", replayed);
+        if (socket != null) {
+            json.field("socket", socket);
+        }
         json.endObject();
         return json.toString();
     }

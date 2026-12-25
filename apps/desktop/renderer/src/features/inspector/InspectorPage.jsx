@@ -23,6 +23,8 @@ import { NewMockDialog } from '@/features/mocks/NewMockDialog';
 import { ruleFor } from './rules';
 import { RulesDialog } from './RulesDialog';
 import { SaveCallsDialog } from './SaveCallsDialog';
+import { SocketFrames } from './SocketFrames';
+import { formatTime } from './time';
 import { useCapture } from './useCapture';
 
 /** The quick filters by outcome. A call without a response counts as failed. */
@@ -431,6 +433,7 @@ function FilterChip({ active, onClick, children }) {
 function Marks({ call }) {
   return (
     <>
+      {call.socket && <span className="text-violet-500"> · WebSocket</span>}
       {call.rule && <span className="text-amber-500"> · {call.rule}</span>}
       {call.replayed && <span className="text-sky-500"> · Replayed</span>}
     </>
@@ -498,6 +501,9 @@ function CallDetails({ summary, onOpenRequest, onMakeRule, onNotice }) {
       () => setCopied('Copying did not work'),
     );
   const response = call?.response;
+  // A gRPC call is not HTTP that Reqo can send, so it is not opened or copied as a request.
+  const grpc = summary.url.startsWith('grpc://');
+  const [view, setView] = useState('messages'); // of a WebSocket: 'messages' or 'handshake'
 
   return (
     <div className="flex h-full flex-col">
@@ -533,15 +539,19 @@ function CallDetails({ summary, onOpenRequest, onMakeRule, onNotice }) {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => copy('the URL', call.url)}>Copy URL</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => copy('the cURL command', generateCurl(capturedRequest(call).definition, shell))}>
-                Copy as cURL
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => copy('the OkHttp code', generateSnippet(capturedRequest(call).definition, 'okhttp'))}>
-                Copy as OkHttp
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => copy('the Retrofit code', generateSnippet(capturedRequest(call).definition, 'retrofit'))}>
-                Copy as Retrofit
-              </DropdownMenuItem>
+              {!grpc && (
+                <>
+                  <DropdownMenuItem onSelect={() => copy('the cURL command', generateCurl(capturedRequest(call).definition, shell))}>
+                    Copy as cURL
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => copy('the OkHttp code', generateSnippet(capturedRequest(call).definition, 'okhttp'))}>
+                    Copy as OkHttp
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => copy('the Retrofit code', generateSnippet(capturedRequest(call).definition, 'retrofit'))}>
+                    Copy as Retrofit
+                  </DropdownMenuItem>
+                </>
+              )}
               {response?.body ? (
                 <DropdownMenuItem onSelect={() => copy('the response body', response.body)}>Copy response body</DropdownMenuItem>
               ) : null}
@@ -570,11 +580,16 @@ function CallDetails({ summary, onOpenRequest, onMakeRule, onNotice }) {
               <DropdownMenuItem onSelect={() => onMakeRule(ruleFor(call, 'fail'))}>Make this call fail…</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="outline" disabled={!call} title="Edit it or send it again" onClick={() => onOpenRequest(capturedRequest(call))}>
+          <Button
+            variant="outline"
+            disabled={!call || grpc}
+            title={grpc ? 'gRPC calls cannot be sent from Reqo yet' : 'Edit it or send it again'}
+            onClick={() => onOpenRequest(capturedRequest(call))}
+          >
             Open as request
           </Button>
           <Button
-            disabled={!call}
+            disabled={!call || grpc}
             title="Keep it in a project's collection"
             onClick={() => onOpenRequest(capturedRequest(call), { save: true })}
           >
@@ -583,31 +598,50 @@ function CallDetails({ summary, onOpenRequest, onMakeRule, onNotice }) {
           </Button>
         </div>
       </div>
-      <div className="min-h-0 flex-1">
+      <div className={cn('min-h-0 flex-1', call?.socket && 'flex flex-col')}>
         {error && (
           <p role="alert" className="p-4 text-destructive">
             {error}
           </p>
         )}
-        {call && (
-          <ResponsePanel
-            result={{
-              url: null,
-              response: call.response && { ...call.response, image: call.responseImage ?? null },
-              error: call.error && { message: call.error },
-            }}
-            request={{ headers: call.requestHeaders, body: call.requestBody }}
-          />
+        {call?.socket && (
+          <div role="group" aria-label="Show" className="flex shrink-0 gap-1 border-b px-3 py-1.5">
+            {[
+              ['messages', 'Messages'],
+              ['handshake', 'Handshake'],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={view === id}
+                onClick={() => setView(id)}
+                className="rounded-md px-2 py-0.5 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {call?.socket && view === 'messages' && (
+          <div className="min-h-0 flex-1">
+            <SocketFrames callId={call.id} />
+          </div>
+        )}
+        {call && (!call.socket || view === 'handshake') && (
+          <div className={cn(call.socket ? 'min-h-0 flex-1' : 'h-full')}>
+            <ResponsePanel
+              result={{
+                url: null,
+                response: call.response && { ...call.response, image: call.responseImage ?? null },
+                error: call.error && { message: call.error },
+              }}
+              request={{ headers: call.requestHeaders, body: call.requestBody }}
+            />
+          </div>
         )}
       </div>
     </div>
   );
-}
-
-function formatTime(millis) {
-  const time = new Date(millis);
-  const pad = (number, size = 2) => String(number).padStart(size, '0');
-  return `${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}.${pad(time.getMilliseconds(), 3)}`;
 }
 
 function splitUrl(text) {

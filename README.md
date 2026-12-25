@@ -166,7 +166,10 @@ connect by a click, and USB works too. Testers need only the app's debug APK: no
   (`ANDROID_HOME`, `ANDROID_SDK_ROOT` or the usual SDK folder), then on the PATH.
 
 Apps add the library with one dependency from JitPack, `com.github.ks209:Reqo`, for every build type. It works with
-OkHttp, Retrofit and Volley.
+OkHttp, Retrofit and Volley. WebSockets opened with `Reqo.newWebSocket(client, request, listener)` show their messages
+as they come, and gRPC channels with `.intercept(ReqoGrpc.interceptor("My app", BuildConfig.DEBUG))` show each call
+with its messages (as JSON when the app has protobuf's JSON printer), metadata and status, which is also shown as the
+matching HTTP status, such as 404 for NOT_FOUND. Both need version 0.5.0 of the library.
 Captured calls are kept in memory only, the latest 1,000. See [the library's README](packages/inspector/README.md).
 
 ## Limits of the API client

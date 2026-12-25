@@ -221,6 +221,7 @@ function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES, transf
     'capture:connect-phone': (phoneId) => backend.request('PUT', `/api/capture/phones/${phone(phoneId)}`),
     'capture:disconnect-phone': (phoneId) => backend.request('DELETE', `/api/capture/phones/${phone(phoneId)}`),
     'capture:call': (callId) => backend.request('GET', `/api/capture/calls/${count(callId)}`),
+    'capture:frames': (callId) => backend.request('GET', `/api/capture/calls/${count(callId)}/frames`),
     'capture:clear': () => backend.request('DELETE', '/api/capture/calls'),
     // Rules that the connected apps apply to their calls. The backend checks each one.
     'capture:rules': () => backend.request('GET', '/api/capture/rules'),

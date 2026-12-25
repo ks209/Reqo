@@ -54,6 +54,7 @@ class CaptureListener extends WebSocketServer {
     private final CaptureStore store;
     private final Map<String, String> refused;
     private final ObjectReader json;
+    private final ObjectReader frames;
     private final CompletableFuture<Void> started = new CompletableFuture<>();
     private final Supplier<String> rules;
 
@@ -72,6 +73,7 @@ class CaptureListener extends WebSocketServer {
         this.store = store;
         // A number that an app leaves out counts as 0.
         this.json = json.readerFor(CapturedCall.Message.class).without(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES);
+        this.frames = json.readerFor(Frame.class);
         setWebSocketFactory(new DefaultSSLWebSocketServerFactory(pairing.sslContext()));
         setDaemon(true);
         setConnectionLostTimeout(30);
@@ -166,6 +168,13 @@ class CaptureListener extends WebSocketServer {
             return;
         }
         try {
+            if (message.startsWith("{\"type\":\"frame\"")) {
+                Frame frame = frames.<Frame>readValue(message).checked();
+                if (frame != null) {
+                    store.addFrame(app.id(), frame);
+                }
+                return;
+            }
             store.add(app.name(), app.id(), json.readValue(message));
         } catch (JacksonException e) {
             // Without the cause, which would quote the captured data.

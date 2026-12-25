@@ -259,6 +259,38 @@ class CaptureApiTest extends ApiTest {
     }
 
     @Test
+    void keepsTheMessagesOfWebSocketsWithTheirCall() throws Exception {
+        turn(true, false);
+        WebSocket app = connect(tokenOf(pairingCode()));
+        // A message sent before the socket opened comes first.
+        app.sendText("{\"type\":\"frame\",\"socket\":\"3\",\"direction\":\"sent\",\"seq\":1,\"at\":5,\"text\":\"hi\",\"base64\":null,"
+                + "\"sizeBytes\":2,\"truncated\":false}", true).join();
+        app.sendText("{\"method\":\"GET\",\"url\":\"https://x.test/live\",\"status\":101,\"socket\":\"3\"}", true).join();
+        app.sendText("{\"type\":\"frame\",\"socket\":\"3\",\"direction\":\"closed\",\"seq\":3,\"at\":7,\"text\":\"1000 done\"}", true).join();
+        app.sendText("{\"type\":\"frame\",\"socket\":\"3\",\"direction\":\"received\",\"seq\":2,\"at\":6,\"text\":null,\"base64\":\"AQI=\","
+                + "\"sizeBytes\":2,\"truncated\":false}", true).join();
+        app.sendText("{\"type\":\"frame\",\"socket\":\"3\",\"direction\":\"sideways\",\"text\":\"no\"}", true).join();
+        app.sendText("{\"method\":\"GET\",\"url\":\"https://x.test/plain\",\"status\":200}", true).join();
+        waitForCalls(2);
+        String state = state();
+        assertThat(JsonPath.<Boolean>read(state, "$.calls[0].socket")).isTrue();
+        assertThat(JsonPath.<Boolean>read(state, "$.calls[1].socket")).isFalse();
+        int live = JsonPath.read(state, "$.calls[0].id");
+        for (int i = 0; i < 100 && store.frames(live).orElseThrow().size() < 3; i++) {
+            Thread.sleep(50);
+        }
+        call(GET, "/api/capture/calls/" + live + "/frames")
+                .andExpect(jsonPath("$[*].direction", contains("sent", "received", "closed")))
+                .andExpect(jsonPath("$[0].text").value("hi"))
+                .andExpect(jsonPath("$[1].base64").value("AQI="))
+                .andExpect(jsonPath("$[2].text").value("1000 done"));
+        call(GET, "/api/capture/calls/" + (live + 1) + "/frames").andExpect(jsonPath("$", empty()));
+        call(GET, "/api/capture/calls/999/frames").andExpect(status().isNotFound());
+        call(DELETE, "/api/capture/calls").andExpect(status().isNoContent());
+        call(GET, "/api/capture/calls/" + live + "/frames").andExpect(status().isNotFound());
+    }
+
+    @Test
     void keepsADisconnectedAppAwayUntilItIsAskedAgain() throws Exception {
         turn(true, true);
         String token = tokenOf(pairingCode());

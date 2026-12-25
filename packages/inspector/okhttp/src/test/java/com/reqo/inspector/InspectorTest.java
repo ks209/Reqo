@@ -12,6 +12,8 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -277,6 +279,179 @@ public class InspectorTest {
         assertContains(replayed, "\"replayed\":true");
         assertContains(replayed, "\"text\":\"second\"");
         assertFalse(replayed.contains("\"ref\":\"" + ref + "\""));
+    }
+
+    @Test
+    public void capturesTheMessagesOfAWebSocket() throws Exception {
+        api.enqueue(new MockResponse().withWebSocketUpgrade(new WebSocketListener() {
+            @Override
+            public void onMessage(WebSocket socket, String text) {
+                socket.send("echo " + text);
+                if (text.equals("bye")) {
+                    socket.close(1000, "done");
+                }
+            }
+
+            @Override
+            public void onClosing(WebSocket socket, int code, String reason) {
+                socket.close(code, null);
+            }
+        }));
+        OkHttpClient app = app(code(desktop.getPort()));
+        BlockingQueue<String> heard = new LinkedBlockingQueue<>();
+        WebSocket socket = Reqo.newWebSocket(app, request("/live").build(), new WebSocketListener() {
+            @Override
+            public void onOpen(WebSocket socket, Response response) {
+                socket.send(okio.ByteString.of((byte) 1, (byte) 2)); // from the listener, with the socket it got
+            }
+
+            @Override
+            public void onMessage(WebSocket socket, String text) {
+                heard.add(text);
+            }
+
+            @Override
+            public void onClosing(WebSocket socket, int code, String reason) {
+                socket.close(code, null);
+            }
+
+            @Override
+            public void onClosed(WebSocket socket, int code, String reason) {
+                heard.add("closed " + code);
+            }
+        });
+        assertTrue(socket.send("hi"));
+        assertEquals("echo hi", heard.poll(10, TimeUnit.SECONDS));
+        socket.send("bye");
+        assertEquals("echo bye", heard.poll(10, TimeUnit.SECONDS));
+        assertEquals("closed 1000", heard.poll(10, TimeUnit.SECONDS));
+
+        List<String> captured = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            captured.add(nextMessage());
+        }
+        String handshake = captured.stream().filter(text -> text.contains("\"status\":101")).findFirst().orElse("");
+        assertContains(handshake, "/live\"");
+        String socketId = handshake.replaceAll(".*\"socket\":\"([^\"]+)\".*", "$1");
+        assertFalse(socketId, socketId.contains("{"));
+        List<String> frames = new ArrayList<>();
+        for (String text : captured) {
+            if (text.startsWith("{\"type\":\"frame\"")) {
+                assertContains(text, "\"socket\":\"" + socketId + "\"");
+                frames.add(text.replaceAll(".*\"direction\":\"([a-z]+)\".*?\"text\":(null|\"[^\"]*\").*", "$1 $2"));
+            }
+        }
+        assertTrue(frames.toString(), frames.contains("sent \"hi\""));
+        assertTrue(frames.toString(), frames.contains("received \"echo hi\""));
+        assertTrue(frames.toString(), frames.contains("sent null")); // the bytes, as base64
+        assertTrue(frames.toString(), frames.contains("closed \"1000 done\""));
+        assertTrue(captured.stream().anyMatch(text -> text.contains("\"base64\":\"AQI=\"")));
+    }
+
+    @Test
+    public void opensPlainWebSocketsWithoutReqo() throws Exception {
+        api.enqueue(new MockResponse().withWebSocketUpgrade(new WebSocketListener() {}));
+        OkHttpClient plain = app(Reqo.interceptor("Off", false));
+        BlockingQueue<WebSocket> opened = new LinkedBlockingQueue<>();
+        WebSocket socket = Reqo.newWebSocket(plain, request("/live").build(), new WebSocketListener() {
+            @Override
+            public void onOpen(WebSocket socket, Response response) {
+                opened.add(socket);
+            }
+        });
+        assertTrue(opened.poll(10, TimeUnit.SECONDS) == socket);
+        assertFalse(socket instanceof SocketCapture);
+        socket.cancel();
+    }
+
+    private static final io.grpc.MethodDescriptor.Marshaller<String> TEXT = new io.grpc.MethodDescriptor.Marshaller<String>() {
+        @Override
+        public java.io.InputStream stream(String value) {
+            return new java.io.ByteArrayInputStream(value.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public String parse(java.io.InputStream stream) {
+            try {
+                return new okio.Buffer().readFrom(stream).readUtf8();
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    };
+
+    @Test
+    public void capturesGrpcCalls() throws Exception {
+        io.grpc.MethodDescriptor<String, String> get = io.grpc.MethodDescriptor.<String, String>newBuilder()
+                .setType(io.grpc.MethodDescriptor.MethodType.UNARY)
+                .setFullMethodName("shop.Orders/Get")
+                .setRequestMarshaller(TEXT)
+                .setResponseMarshaller(TEXT)
+                .build();
+        io.grpc.ServerServiceDefinition orders = io.grpc.ServerServiceDefinition.builder("shop.Orders")
+                .addMethod(get, io.grpc.stub.ServerCalls.asyncUnaryCall((order, reply) -> {
+                    if (order.equals("missing")) {
+                        reply.onError(io.grpc.Status.NOT_FOUND.withDescription("No such order").asRuntimeException());
+                    } else {
+                        reply.onNext("order " + order);
+                        reply.onCompleted();
+                    }
+                }))
+                .build();
+        String name = "orders-" + System.nanoTime();
+        io.grpc.Server server = io.grpc.inprocess.InProcessServerBuilder.forName(name).addService(orders).build().start();
+        Connection connection = connection(code(desktop.getPort()));
+        io.grpc.ManagedChannel channel = io.grpc.inprocess.InProcessChannelBuilder.forName(name)
+                .intercept(new GrpcCapture(connection))
+                .build();
+        try {
+            io.grpc.Metadata.Key<String> key = io.grpc.Metadata.Key.of("x-user", io.grpc.Metadata.ASCII_STRING_MARSHALLER);
+            io.grpc.Metadata extra = new io.grpc.Metadata();
+            extra.put(key, "dana");
+            io.grpc.Channel withUser = io.grpc.ClientInterceptors.intercept(channel,
+                    io.grpc.stub.MetadataUtils.newAttachHeadersInterceptor(extra));
+            assertEquals("order 7", io.grpc.stub.ClientCalls.blockingUnaryCall(withUser, get, io.grpc.CallOptions.DEFAULT, "7"));
+            String ok = nextMessage();
+            assertContains(ok, "\"method\":\"GRPC\"");
+            assertContains(ok, "\"url\":\"grpc://localhost/shop.Orders/Get\"");
+            assertContains(ok, "{\"name\":\"x-user\",\"value\":\"dana\"}");
+            assertContains(ok, "\"text\":\"7\"");
+            assertContains(ok, "\"status\":200,\"reason\":\"OK\"");
+            assertContains(ok, "{\"name\":\"grpc-status\",\"value\":\"0\"}");
+            assertContains(ok, "\"text\":\"order 7\"");
+
+            try {
+                io.grpc.stub.ClientCalls.blockingUnaryCall(channel, get, io.grpc.CallOptions.DEFAULT, "missing");
+                throw new AssertionError("it did not fail");
+            } catch (io.grpc.StatusRuntimeException e) {
+                assertEquals(io.grpc.Status.Code.NOT_FOUND, e.getStatus().getCode());
+            }
+            String missing = nextMessage();
+            assertContains(missing, "\"status\":404,\"reason\":\"NOT_FOUND\"");
+            assertContains(missing, "{\"name\":\"grpc-message\",\"value\":\"No such order\"}");
+            assertContains(missing, "\"error\":null");
+        } finally {
+            channel.shutdownNow();
+            server.shutdownNow();
+        }
+        // The server is gone, so the call fails here before any answer.
+        io.grpc.ManagedChannel nowhere = io.grpc.inprocess.InProcessChannelBuilder.forName(name)
+                .intercept(new GrpcCapture(connection))
+                .build();
+        try {
+            io.grpc.stub.ClientCalls.blockingUnaryCall(nowhere, get, io.grpc.CallOptions.DEFAULT, "7");
+            throw new AssertionError("it did not fail");
+        } catch (io.grpc.StatusRuntimeException e) {
+            assertEquals(io.grpc.Status.Code.UNAVAILABLE, e.getStatus().getCode());
+        } finally {
+            nowhere.shutdownNow();
+        }
+        String failed = nextMessage();
+        assertContains(failed, "\"error\":\"UNAVAILABLE");
+        assertFalse(failed, failed.contains("\"status\":"));
+        assertEquals(new GrpcCapture(connection).getClass(),
+                ReqoGrpc.interceptor("Shop", true).getClass());
+        assertFalse(ReqoGrpc.interceptor("Shop", false) instanceof GrpcCapture);
     }
 
     @Test

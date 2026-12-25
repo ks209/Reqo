@@ -46,6 +46,9 @@ describe('IPC', () => {
     for (const ids of [['1&x=2'], [], [-1], '1,2', Array(1001).fill(1)]) {
       expect(() => handlers['capture:calls'](trusted, ids)).toThrow('Invalid');
     }
+    await handlers['capture:frames'](trusted, 7);
+    expect(backend.request).toHaveBeenLastCalledWith('GET', '/api/capture/calls/7/frames');
+    expect(() => handlers['capture:frames'](trusted, '7/../x')).toThrow('Invalid');
     await handlers['capture:replay'](trusted, 7);
     expect(backend.request).toHaveBeenLastCalledWith('POST', '/api/capture/calls/7/replay');
     expect(() => handlers['capture:replay'](trusted, '7/../../projects')).toThrow('Invalid');
