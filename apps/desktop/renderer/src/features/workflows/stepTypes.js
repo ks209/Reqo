@@ -53,7 +53,7 @@ export const STEP_TYPES = {
   },
 };
 
-import { OPERATORS, SOURCES } from '@/features/requests/checks';
+import { OPERATORS, SOURCES, takesExpected } from '@/features/requests/checks';
 
 export { OPERATORS, SOURCES };
 
@@ -88,4 +88,5 @@ export function stepSummary(config, requests) {
 }
 
 const subject = (source, path) => (source === 'BODY' || source === 'HEADER' ? path || SOURCES[source] : SOURCES[source]);
-const comparison = (operator, value) => (operator === 'EXISTS' ? OPERATORS.EXISTS : `${OPERATORS[operator]} ${value}`);
+const comparison = (operator, value) =>
+  !takesExpected(operator) ? OPERATORS[operator] : operator === 'MATCHES_SCHEMA' ? OPERATORS[operator] : `${OPERATORS[operator]} ${value}`;

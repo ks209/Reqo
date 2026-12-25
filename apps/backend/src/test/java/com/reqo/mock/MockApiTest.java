@@ -118,6 +118,21 @@ class MockApiTest extends ApiTest {
     }
 
     @Test
+    void aWorkflowRunCanResetTheRunningMocksFirst() throws Exception {
+        call(POST, "/api/mocks/" + mockId + "/start");
+        send("POST", "/users", "{\"name\":\"Cy\"}");
+        String workflow = createdId("/api/projects/" + projectId + "/workflows", "{\"name\":\"Fresh\"}");
+        call(PUT, "/api/workflows/" + workflow, """
+                {"name":"Fresh","nodes":[{"id":"w","name":"","x":0,"y":0,"config":{"type":"DELAY","milliseconds":1}}],"edges":[]}""")
+                .andExpect(status().isOk());
+
+        call(POST, "/api/workflows/" + workflow + "/runs", "{}").andExpect(status().isCreated());
+        assertThat(send("GET", "/users", null).body()).contains("Cy");
+        call(POST, "/api/workflows/" + workflow + "/runs", "{\"resetMocks\":true}").andExpect(status().isCreated());
+        assertThat(send("GET", "/users", null).body()).isEqualTo("[{\"id\":1,\"name\":\"Ann\"},{\"id\":2,\"name\":\"Bo\"}]");
+    }
+
+    @Test
     void keepsTheStateOfResourcesUntilReset() throws Exception {
         call(POST, "/api/mocks/" + mockId + "/start");
         assertThat(send("GET", "/users", null).body()).isEqualTo("[{\"id\":1,\"name\":\"Ann\"},{\"id\":2,\"name\":\"Bo\"}]");

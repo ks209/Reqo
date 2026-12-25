@@ -2,6 +2,7 @@ import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { NEW_CHECK, OPERATORS, SOURCES } from './checks';
+import { ExpectedInput } from './ExpectedInput';
 
 const FIELD = 'h-8 font-mono text-xs';
 
@@ -57,16 +58,7 @@ export function ChecksEditor({ checks, onChange }) {
               </option>
             ))}
           </Select>
-          {check.operator !== 'EXISTS' && (
-            <Input
-              aria-label="Expected"
-              className={FIELD}
-              placeholder="Value or {{variable}}"
-              spellCheck={false}
-              value={check.expected}
-              onChange={(event) => change(index, { expected: event.target.value })}
-            />
-          )}
+          <ExpectedInput operator={check.operator} value={check.expected} className={FIELD} onChange={(expected) => change(index, { expected })} />
           <Button
             variant="ghost"
             size="icon-sm"

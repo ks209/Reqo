@@ -140,8 +140,12 @@ function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES) {
       backend.request('GET', `/api/mocks/${id(mockId)}/peek?path=${encodeURIComponent(text(path))}`),
     'mocks:clear-log': (mockId) => backend.request('DELETE', `/api/mocks/${id(mockId)}/log`),
 
-    'runs:start': (workflowId, environmentId) =>
-      backend.request('POST', `/api/workflows/${id(workflowId)}/runs`, { environmentId: optionalId(environmentId) }),
+    // options: { keepGoing, resetMocks, seed }, all optional.
+    'runs:start': (workflowId, environmentId, options) =>
+      backend.request('POST', `/api/workflows/${id(workflowId)}/runs`, {
+        environmentId: optionalId(environmentId),
+        ...runOptions(options),
+      }),
     'runs:list': (projectId) => backend.request('GET', inProject(projectId, 'runs')),
     'runs:get': (runId) => backend.request('GET', `/api/runs/${id(runId)}`),
     'runs:cancel': (runId) => backend.request('POST', `/api/runs/${id(runId)}/cancel`),
@@ -202,6 +206,13 @@ function id(value) {
 function sendId(value) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(value)) throw new Error('Invalid send id.');
   return value;
+}
+
+/** How a run goes, checked: true or false, and a whole-number seed or none. */
+function runOptions(options) {
+  const seed = options?.seed;
+  if (seed != null && !Number.isSafeInteger(seed)) throw new Error('Invalid seed.');
+  return { keepGoing: options?.keepGoing === true, resetMocks: options?.resetMocks === true, seed: seed ?? null };
 }
 
 function sendTimeoutMs(definition) {

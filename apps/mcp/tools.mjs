@@ -322,9 +322,12 @@ export function defineTools(call, { pollMs = 500 } = {}) {
         workflowId: id('workflow'),
         environmentId: optionalId('environment'),
         waitSeconds: z.number().int().min(0).max(600).default(120),
+        keepGoing: z.boolean().default(false).describe('Run the steps that do not depend on a failed one, to see every failure.'),
+        resetMocks: z.boolean().default(false).describe('Put the running mock servers of the project back to their starting data first.'),
+        seed: z.number().int().nullish().describe('Makes {{$randomEmail}} and the other made-up values repeat from run to run.'),
       },
-      run: async ({ workflowId, environmentId, waitSeconds }) => {
-        let run = await call('runs:start', workflowId, environmentId ?? null);
+      run: async ({ workflowId, environmentId, waitSeconds, keepGoing, resetMocks, seed }) => {
+        let run = await call('runs:start', workflowId, environmentId ?? null, { keepGoing, resetMocks, seed: seed ?? null });
         const until = Date.now() + waitSeconds * 1000;
         while (run.status === 'RUNNING' && Date.now() < until) {
           await sleep(pollMs);

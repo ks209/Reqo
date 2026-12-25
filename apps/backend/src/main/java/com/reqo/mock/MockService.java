@@ -94,6 +94,17 @@ public class MockService {
         return toResponse(server);
     }
 
+    /** Puts the running mock servers of a project back to their starting data. Gives how many there were. */
+    public int resetRunning(String projectId) {
+        int count = 0;
+        for (MockServer server : servers.findByProject(projectId)) {
+            if (runtime.isRunning(server.getId()) && runtime.reset(server.getId())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     public void reset(String id) {
         find(id);
         runtime.reset(id);

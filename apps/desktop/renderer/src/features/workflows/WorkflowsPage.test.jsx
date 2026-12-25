@@ -73,11 +73,17 @@ describe('Workflows page', () => {
     await openFlow();
     const editor = await screen.findByRole('region', { name: 'Workflow' });
     await user.selectOptions(await within(editor).findByLabelText('Environment'), 'local');
+    await user.click(screen.getByRole('button', { name: 'Run options' }));
+    const options = within(await screen.findByRole('dialog', { name: 'Run options' }));
+    await user.click(options.getByLabelText(/Keep going after a failure/));
+    await user.type(options.getByLabelText('Seed'), '42');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Run options' })).toHaveAttribute('title', 'Run options (changed)');
     await user.click(screen.getByRole('button', { name: 'Run' }));
 
     const run = await screen.findByRole('region', { name: 'Run' });
     expect(await within(run).findByText('“Check” failed: 1 check failed.')).toBeInTheDocument();
-    expect(bridge.runs.start).toHaveBeenCalledWith('flow', 'local');
+    expect(bridge.runs.start).toHaveBeenCalledWith('flow', 'local', { keepGoing: true, resetMocks: false, seed: 42 });
     // The step that failed is shown first.
     expect(within(run).getByRole('table', { name: 'Checks' })).toHaveTextContent('Status equals 201');
     expect(within(run).getByRole('table', { name: 'Checks' })).toHaveTextContent('200');

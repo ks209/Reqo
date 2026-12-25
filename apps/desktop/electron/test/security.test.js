@@ -101,7 +101,20 @@ describe('IPC', () => {
     const { handlers, backend } = register();
     const workflowId = '00000000-0000-0000-0000-000000000002';
     await handlers['runs:start'](trusted, workflowId, undefined);
-    expect(backend.request).toHaveBeenCalledWith('POST', `/api/workflows/${workflowId}/runs`, { environmentId: null });
+    expect(backend.request).toHaveBeenCalledWith('POST', `/api/workflows/${workflowId}/runs`, {
+      environmentId: null,
+      keepGoing: false,
+      resetMocks: false,
+      seed: null,
+    });
+    await handlers['runs:start'](trusted, workflowId, null, { keepGoing: 'yes', resetMocks: true, seed: 42, extra: 1 });
+    expect(backend.request).toHaveBeenLastCalledWith('POST', `/api/workflows/${workflowId}/runs`, {
+      environmentId: null,
+      keepGoing: false,
+      resetMocks: true,
+      seed: 42,
+    });
+    expect(() => handlers['runs:start'](trusted, workflowId, null, { seed: 1.5 })).toThrow('Invalid seed');
     for (const channel of ['runs:get', 'runs:cancel', 'runs:delete', 'history:get', 'history:delete']) {
       expect(() => handlers[channel](trusted, 'a/../b')).toThrow('Invalid id');
     }

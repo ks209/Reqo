@@ -5,6 +5,8 @@ import com.reqo.project.ProjectService;
 import com.reqo.request.RequestDefinition;
 import com.reqo.request.RequestResponse;
 import com.reqo.request.RequestService;
+import com.reqo.common.variables.DynamicValues;
+import com.reqo.mock.MockService;
 import com.reqo.request.send.CookieJars;
 import com.reqo.request.send.SendResult;
 import com.reqo.request.send.SendService;
@@ -48,6 +50,7 @@ public class RunService {
     private final ProjectService projects;
     private final RequestService requests;
     private final SendService sender;
+    private final MockService mocks;
     private final JsonMapper json;
     private final Clock clock;
     private final TransactionTemplate transaction;
@@ -67,8 +70,9 @@ public class RunService {
     }
 
     RunService(WorkflowRunRepository runs, WorkflowService workflows, ProjectService projects,
-            RequestService requests, SendService sender, JsonMapper json, Clock clock,
+            RequestService requests, SendService sender, MockService mocks, JsonMapper json, Clock clock,
             TransactionTemplate transaction) {
+        this.mocks = mocks;
         this.runs = runs;
         this.workflows = workflows;
         this.projects = projects;
@@ -98,7 +102,11 @@ public class RunService {
             throw problem("WORKFLOW_NOT_READY", count == 1 ? "Fix the problem in the workflow first."
                     : "Fix the " + count + " problems in the workflow first.");
         }
-        String environmentId = input == null ? null : input.environmentId();
+        RunInput options = input == null ? new RunInput(null) : input;
+        String environmentId = options.environmentId();
+        if (options.resetMocks()) {
+            mocks.resetRunning(workflow.projectId());
+        }
         Function<String, String> environment = sender.lookup(environmentId);
         Instant now = clock.instant();
         WorkflowRun run = transaction.execute(status -> {
@@ -125,7 +133,8 @@ public class RunService {
                     Function<String, String> lookup) {
                 return sender.send(definition, lookup, cookies);
             }
-        }, environment, clock, progress -> holder[0].progress = progress);
+        }, environment, clock, progress -> holder[0].progress = progress, new WorkflowEngine.Options(options.keepGoing(),
+                options.seed() == null ? DynamicValues.unseeded() : DynamicValues.seeded(options.seed(), clock)));
         holder[0] = new Live(engine, start);
         live.put(run.getId(), holder[0]);
         executor.execute(() -> execute(run.getId(), holder[0]));

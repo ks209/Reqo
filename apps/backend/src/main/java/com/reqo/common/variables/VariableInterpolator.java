@@ -11,13 +11,14 @@ import java.util.regex.Pattern;
 
 /**
  * Replaces {@code {{name}}} with variable values. Values may refer to other variables.
- * Unknown names are left in place and collected, so that all of them can be reported at once.
+ * Unknown names are left in place and collected, so that all of them can be reported at once. {@code {{$name}}} gives a
+ * made-up value (see {@link DynamicValues}) unless the lookup answers it, as a seeded run does.
  */
 public class VariableInterpolator {
 
     public static final String NAME_PATTERN = "[A-Za-z_][A-Za-z0-9_.-]*";
 
-    private static final Pattern REFERENCE = Pattern.compile("\\{\\{\\s*(" + NAME_PATTERN + ")\\s*}}");
+    private static final Pattern REFERENCE = Pattern.compile("\\{\\{\\s*(\\$?" + NAME_PATTERN + ")\\s*}}");
 
     private final Function<String, String> lookup;
     private final Set<String> missing = new LinkedHashSet<>();
@@ -46,6 +47,13 @@ public class VariableInterpolator {
             throw new CircularVariableException(name);
         }
         String value = lookup.apply(name);
+        if (value == null && name.startsWith("$")) {
+            // Made-up values are used as they are.
+            String made = DynamicValues.unseeded().value(name);
+            if (made != null) {
+                return made;
+            }
+        }
         if (value == null) {
             missing.add(name);
             return reference;

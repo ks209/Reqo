@@ -73,6 +73,16 @@ below the selected one and is connected to it. Select a step to change its setti
 - **Run** (Ctrl+Enter) saves, then runs the steps in order with the environment chosen beside it. Each step's outcome
   shows on the canvas, and the panel below lists what every step sent, received, checked and set. A failed step ends the
   run, and Stop ends it at once.
+- **Run options** (the slider icon beside Run): keep going after a failure, so the steps that do not depend on it
+  still run; reset the project's running mock servers first; and a seed for made-up values.
+- **Made-up values** work anywhere variables do: `{{$randomEmail}}`, `{{$randomFirstName}}`, `{{$randomLastName}}`,
+  `{{$randomFullName}}`, `{{$randomUserName}}`, `{{$randomPhone}}`, `{{$randomInt}}` (0 to 1000), `{{$randomString}}`,
+  `{{$randomBoolean}}`, `{{$uuid}}`, `{{$timestamp}}` and `{{$isoTimestamp}}`. Each use gives a new one. With a seed,
+  a run makes the same ones every time, apart from the times.
+- **Checks** compare with equals, contains and their opposites, more or less than, exists or not, a regular
+  expression, a JSON type, a length (characters, items or fields), or a JSON Schema. The schema check covers type,
+  enum, const, required, properties, additionalProperties, items, the min and max limits, pattern, allOf, anyOf and
+  oneOf; other keywords such as format and $ref are ignored.
 
 ## History
 

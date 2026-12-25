@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { RunView, StatusIcon } from '@/features/runs/RunView';
 import { formatDuration, runDuration } from '@/features/runs/runFormat';
+import { readRunOptions, RunOptions } from '@/features/runs/RunOptions';
 import { useRun } from '@/features/runs/useRun';
 import { useStoredState } from '@/hooks/useStoredState';
 import { createAutosave } from './autosave';
@@ -91,12 +92,15 @@ function Editor({ workflow, active, save, saverRef, workspace }) {
   // The same choice as in the API client.
   const [storedEnvironmentId, setEnvironmentId] = useStoredState(`reqo.environment.${workspace?.projectId ?? 'none'}`);
   const environmentId = environments.some(({ id }) => id === storedEnvironmentId) ? storedEnvironmentId : '';
+  const [storedRunOptions, storeRunOptions] = useStoredState(`reqo.run-options.${workflow.id}`);
+  const runOptions = readRunOptions(storedRunOptions);
+  const setRunOptions = (next) => storeRunOptions(JSON.stringify(next));
   const [runStepId, setRunStepId] = useState(null);
   const runStatuses = useMemo(() => new Map(run?.steps.map((step) => [step.nodeId, step.status])), [run]);
   const context = useMemo(() => ({ requests, problems: problemMap, runStatuses }), [requests, problemMap, runStatuses]);
   const startRun = () => {
     setRunStepId(null);
-    runner.start(workflow.id, environmentId || null, async () => {
+    runner.start(workflow.id, environmentId || null, runOptions, async () => {
       if (!(await autosave.flush())) return 'Save the workflow first: the last change was not saved.';
       return null;
     });
@@ -164,6 +168,7 @@ function Editor({ workflow, active, save, saverRef, workspace }) {
               ))}
             </Select>
           )}
+          <RunOptions options={runOptions} disabled={running} onChange={setRunOptions} />
           {running ? (
             <Button variant="outline" onClick={runner.stop}>
               <Square className="text-destructive" /> Stop

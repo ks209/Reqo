@@ -31,9 +31,9 @@ export function useRun() {
     [],
   );
 
-  /** `before` runs first, such as saving, and may refuse with a message. */
+  /** `options` are { keepGoing, resetMocks, seed }. `before` runs first, such as saving, and may refuse with a message. */
   const start = useCallback(
-    async (workflowId, environmentId, before) => {
+    async (workflowId, environmentId, options, before) => {
       clearTimeout(timer.current);
       setError(null);
       setStarting(true);
@@ -43,7 +43,7 @@ export function useRun() {
           setError(refusal);
           return;
         }
-        const started = await api.runs.start(workflowId, environmentId);
+        const started = await api.runs.start(workflowId, environmentId, options);
         following.current = started.id;
         setRun(started);
         timer.current = setTimeout(() => follow(started.id), POLL_MS / 2);

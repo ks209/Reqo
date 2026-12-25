@@ -1,6 +1,7 @@
 import { Plus, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, Select, Textarea } from '@/components/ui/input';
+import { ExpectedInput } from '@/features/requests/ExpectedInput';
 import { upstream } from './graph';
 import { givesResponse, OPERATORS, SOURCES, STEP_TYPES, stepTitle } from './stepTypes';
 
@@ -227,7 +228,7 @@ function SourceFields({ row, change }) {
 
 function Comparison({ operator, value, label, onChange }) {
   return (
-    <div className="flex gap-1.5">
+    <div className="flex flex-wrap gap-1.5">
       <Select aria-label="Comparison" className="w-36 shrink-0" value={operator} onChange={(event) => onChange({ operator: event.target.value, value })}>
         {Object.entries(OPERATORS).map(([id, text]) => (
           <option key={id} value={id}>
@@ -235,9 +236,7 @@ function Comparison({ operator, value, label, onChange }) {
           </option>
         ))}
       </Select>
-      {operator !== 'EXISTS' && (
-        <Input aria-label={label} className={MONO} placeholder="Value" value={value} onChange={(event) => onChange({ operator, value: event.target.value })} />
-      )}
+      <ExpectedInput operator={operator} value={value} label={label} className={MONO} onChange={(next) => onChange({ operator, value: next })} />
     </div>
   );
 }

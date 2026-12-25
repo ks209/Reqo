@@ -110,6 +110,22 @@ describe('API client', () => {
     expect(within(screen.getByRole('list', { name: 'Checks' })).getByText('nothing found')).toBeInTheDocument();
   });
 
+  it('offers a type list and a schema box for the checks that need them', async () => {
+    const bridge = await start();
+    await user.click(request().getByRole('tab', { name: 'Checks' }));
+    await user.click(screen.getByRole('button', { name: 'Add check' }));
+    const check = within(screen.getByRole('group', { name: 'Check 1' }));
+    await user.selectOptions(check.getByLabelText('Comparison'), 'IS_TYPE');
+    await user.selectOptions(check.getByLabelText('Expected'), 'array');
+    await user.selectOptions(check.getByLabelText('Comparison'), 'NOT_EXISTS');
+    expect(check.queryByLabelText('Expected')).not.toBeInTheDocument();
+    await user.selectOptions(check.getByLabelText('Comparison'), 'MATCHES_SCHEMA');
+    fireEvent.change(check.getByLabelText('Expected'), { target: { value: '{"type": "object"}' } });
+    expect(check.getByLabelText('Expected').tagName).toBe('TEXTAREA');
+    await user.type(url(), 'x.test{Enter}');
+    expect(bridge.requests.send.mock.calls[0][1].checks[0]).toMatchObject({ operator: 'MATCHES_SCHEMA', expected: '{"type": "object"}' });
+  });
+
   it('sets redirects and the time limit, and cancels a slow send with Esc', async () => {
     const bridge = await start();
     let answer;

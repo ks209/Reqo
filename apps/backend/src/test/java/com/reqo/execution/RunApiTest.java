@@ -1,5 +1,6 @@
 package com.reqo.execution;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.http.HttpMethod.DELETE;
@@ -194,6 +195,50 @@ class RunApiTest extends ApiTest {
                 .andExpect(jsonPath("$.steps[1].checks[0].passed").value(false))
                 .andExpect(jsonPath("$.steps[1].checks[0].actual").value("401"))
                 .andExpect(jsonPath("$.steps[1].checks[1].actual").isEmpty());
+    }
+
+    @Test
+    void keepsGoingAfterAFailureWhenAsked() throws Exception {
+        String me = request("Me", "{\"method\":\"GET\",\"url\":\"{{baseUrl}}/me\"}");
+        save(String.join(",",
+                node("me", 0, "{\"type\":\"HTTP_REQUEST\",\"requestId\":\"" + me + "\"}"),
+                node("check", 100, "{\"type\":\"ASSERTION\",\"checks\":[{\"source\":\"STATUS\",\"operator\":\"EQUALS\",\"expected\":\"200\"}]}"),
+                node("after", 200, "{\"type\":\"DELAY\",\"milliseconds\":1}"),
+                node("other", 300, "{\"type\":\"MOCK_REQUEST\",\"status\":500,\"body\":\"\",\"milliseconds\":0}"),
+                node("otherCheck", 400, "{\"type\":\"ASSERTION\",\"from\":\"other\",\"checks\":[{\"source\":\"STATUS\",\"operator\":\"LESS_THAN\",\"expected\":\"500\"}]}"),
+                node("alone", 500, "{\"type\":\"DELAY\",\"milliseconds\":1}")),
+                String.join(",", edge("me", "check"), edge("check", "after"), edge("other", "otherCheck")));
+
+        String run = JsonPath.read(call(POST, "/api/workflows/" + workflow + "/runs",
+                "{\"environmentId\":\"" + environment() + "\",\"keepGoing\":true}")
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        finished(run).andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.message").value("2 steps failed. The first: “Assertion” failed: 1 check failed."))
+                .andExpect(jsonPath("$.steps", hasSize(6)))
+                .andExpect(jsonPath("$.steps[2].status").value("SKIPPED"))
+                .andExpect(jsonPath("$.steps[2].message").value("Skipped: a step before it failed."))
+                .andExpect(jsonPath("$.steps[4].status").value("FAILED"))
+                .andExpect(jsonPath("$.steps[5].status").value("PASSED"));
+    }
+
+    @Test
+    void makesUpValuesThatRepeatWithASeed() throws Exception {
+        save(node("make", 0, """
+                {"type":"TRANSFORM","variables":[{"name":"email","value":"{{$randomEmail}}"},
+                 {"name":"id","value":"{{$uuid}} {{$randomInt}}"}]}"""), "");
+        String first = startWith("{\"seed\":7}");
+        String second = startWith("{\"seed\":7}");
+        String unseeded = startWith("{}");
+        String email = JsonPath.read(finished(first).andReturn().getResponse().getContentAsString(), "$.variables.email");
+        assertThat(email).matches("[a-z]+\\.[a-z]+[0-9]+@example\\.com");
+        finished(second).andExpect(jsonPath("$.variables.email").value(email));
+        String other = JsonPath.read(finished(unseeded).andReturn().getResponse().getContentAsString(), "$.variables.id");
+        assertThat(other).matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12} [0-9]+");
+    }
+
+    private String startWith(String input) throws Exception {
+        return JsonPath.read(call(POST, "/api/workflows/" + workflow + "/runs", input).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.id");
     }
 
     @Test

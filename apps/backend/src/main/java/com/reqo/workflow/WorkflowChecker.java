@@ -63,7 +63,8 @@ class WorkflowChecker {
             case Assertion config -> first(checkResponse(node, config),
                     config.checks().isEmpty() ? "Add a check." : null,
                     firstOf(config.checks(), WorkflowChecker::checkCheck));
-            case Condition config -> config.left().isBlank() ? "Enter a value to compare." : null;
+            case Condition config -> first(config.left().isBlank() ? "Enter a value to compare." : null,
+                    checkExpected(config.operator(), config.right()));
             case Delay config -> config.milliseconds() < 1 || config.milliseconds() > MAX_WAIT_MS
                     ? "Wait between 1 ms and 10 minutes." : null;
             case Transform config -> first(
@@ -93,7 +94,16 @@ class WorkflowChecker {
     }
 
     private static String checkCheck(Check check) {
-        return checkPath(check.source(), check.path());
+        return first(checkPath(check.source(), check.path()), checkExpected(check.operator(), check.expected()));
+    }
+
+    /** Expected values with variables are checked when they are filled in. */
+    private static String checkExpected(com.reqo.check.Operator operator, String expected) {
+        if (expected.contains("{{")) {
+            return null;
+        }
+        String problem = ResponseChecks.expectedProblem(operator, expected);
+        return problem == null ? null : problem + ".";
     }
 
     private static String checkName(String name) {

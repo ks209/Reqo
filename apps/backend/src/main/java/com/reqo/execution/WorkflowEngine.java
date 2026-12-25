@@ -11,6 +11,7 @@ import com.reqo.check.ResponseChecks;
 import com.reqo.common.error.NotFoundException;
 import com.reqo.common.security.SecretUnreadableException;
 import com.reqo.common.variables.CircularVariableException;
+import com.reqo.common.variables.DynamicValues;
 import com.reqo.common.variables.VariableInterpolator;
 import com.reqo.execution.StepResult.Status;
 import com.reqo.request.RequestDefinition;
@@ -28,6 +29,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +41,7 @@ import java.util.function.Function;
 /**
  * Runs the steps of a workflow one at a time, each after the steps it is connected to. A step runs when at least one
  * connection into it is taken: its step ran, and a condition's branch matches. Otherwise it is skipped. The first step
- * that fails ends the run.
+ * that fails ends the run, unless the run keeps going: then the steps after it are skipped and the others run.
  */
 class WorkflowEngine {
 
@@ -61,6 +63,16 @@ class WorkflowEngine {
         }
     }
 
+    /**
+     * How a run goes.
+     *
+     * @param keepGoing whether a failed step leaves the steps that do not depend on it to run
+     * @param dynamic   the made-up values of {{$name}}, seeded or not
+     */
+    record Options(boolean keepGoing, DynamicValues dynamic) {
+        static final Options DEFAULT = new Options(false, DynamicValues.unseeded());
+    }
+
     /** The end of a run. */
     record Outcome(RunStatus status, String message, List<StepResult> steps, Map<String, String> variables) {}
 
@@ -77,13 +89,17 @@ class WorkflowEngine {
     private final Map<String, Branch> branches = new HashMap<>();
     /** The responses so far, in the order they came. */
     private final LinkedHashMap<String, Response> responses = new LinkedHashMap<>();
+    private final Options options;
+    private final Set<String> failed = new HashSet<>();
+    private String firstFailure;
     private volatile boolean stopped;
 
     /** The steps so far, and the variables, after each change. */
     record Progress(List<StepResult> steps, Map<String, String> variables) {}
 
     WorkflowEngine(List<NodeDto> nodes, List<EdgeDto> edges, Services services, Function<String, String> environment,
-            Clock clock, Consumer<Progress> progress) {
+            Clock clock, Consumer<Progress> progress, Options options) {
+        this.options = options;
         this.nodes = nodes;
         this.edges = edges;
         this.services = services;
@@ -118,13 +134,26 @@ class WorkflowEngine {
                 return end(RunStatus.CANCELLED, "Stopped during “" + label(node) + "”.");
             } catch (StepFailure e) {
                 replaceLast(e.result != null ? e.result : finished(node, started, Status.FAILED, e.getMessage()));
-                return end(RunStatus.FAILED, "“" + label(node) + "” failed: " + e.getMessage());
+                String message = "“" + label(node) + "” failed: " + e.getMessage();
+                if (!options.keepGoing()) {
+                    return end(RunStatus.FAILED, message);
+                }
+                ran.put(node.id(), false);
+                failed.add(node.id());
+                if (firstFailure == null) {
+                    firstFailure = message;
+                }
+                continue;
             }
             ran.put(node.id(), true);
             replaceLast(result);
             if (stopped) {
                 return end(RunStatus.CANCELLED, "Stopped after “" + label(node) + "”.");
             }
+        }
+        if (!failed.isEmpty()) {
+            return end(RunStatus.FAILED, failed.size() == 1 ? firstFailure
+                    : failed.size() + " steps failed. The first: " + firstFailure);
         }
         return end(RunStatus.PASSED, null);
     }
@@ -170,6 +199,9 @@ class WorkflowEngine {
     }
 
     private String skipReason(NodeDto node) {
+        if (incoming(node).stream().anyMatch(edge -> failed.contains(edge.source()))) {
+            return "Skipped: a step before it failed.";
+        }
         boolean afterCondition = incoming(node).stream().anyMatch(edge -> edge.branch() != null
                 && Boolean.TRUE.equals(ran.get(edge.source())));
         return afterCondition ? "Skipped: the condition went the other way." : "Skipped: the steps before it were skipped.";
@@ -302,6 +334,9 @@ class WorkflowEngine {
     // --- values
 
     private String lookup(String name) {
+        if (name.startsWith("$")) {
+            return options.dynamic().value(name);
+        }
         return variables.containsKey(name) ? variables.get(name) : environment.apply(name);
     }
 
