@@ -228,6 +228,7 @@ function maskDefinition(definition) {
     token: hidden(definition.auth.token),
     password: hidden(definition.auth.password),
     keyValue: hidden(definition.auth.keyValue),
+    oauth2: definition.auth.oauth2 && { ...definition.auth.oauth2, clientSecret: hidden(definition.auth.oauth2.clientSecret) },
   };
   return { ...definition, auth, headers: maskRows(definition.headers), params: maskRows(definition.params) };
 }
@@ -245,6 +246,10 @@ function unmaskDefinition(next, stored) {
       token: keep(next.auth.token, stored?.auth?.token),
       password: keep(next.auth.password, stored?.auth?.password),
       keyValue: keep(next.auth.keyValue, stored?.auth?.keyValue),
+      oauth2: next.auth.oauth2 && {
+        ...next.auth.oauth2,
+        clientSecret: keep(next.auth.oauth2.clientSecret, stored?.auth?.oauth2?.clientSecret),
+      },
     },
     headers: rows(next.headers, stored?.headers),
     params: rows(next.params, stored?.params),

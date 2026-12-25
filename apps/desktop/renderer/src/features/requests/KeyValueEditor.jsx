@@ -1,11 +1,19 @@
-import { X } from 'lucide-react';
+import { FileUp, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 const EMPTY = { name: '', value: '', enabled: true };
 
-/** Edits a list of rows. The empty last row is not part of the list until something is typed in it. */
-export function KeyValueEditor({ label, rows, onChange }) {
+/**
+ * Edits a list of rows. The empty last row is not part of the list until something is typed in it.
+ *
+ * @param chooseFile when given, a row can be a file: it opens the app's file dialog and gives { path, name } or null
+ */
+export function KeyValueEditor({ label, rows, onChange, chooseFile }) {
+  const pickFile = async (index) => {
+    const chosen = await chooseFile();
+    if (chosen) update(index, { file: true, value: chosen.path, name: rows[index]?.name || chosen.name.replace(/\.[^.]*$/, '') });
+  };
   const update = (index, changes) => {
     const next = [...rows];
     next[index] = { ...(rows[index] ?? EMPTY), ...changes };
@@ -57,13 +65,34 @@ export function KeyValueEditor({ label, rows, onChange }) {
                 />
               </td>
               <td className="py-0.5">
-                <Input
-                  className="font-mono text-xs"
-                  aria-label={`Value ${number}`}
-                  placeholder={extra ? 'Value' : undefined}
-                  value={row.value}
-                  onChange={(event) => update(index, { value: event.target.value })}
-                />
+                {row.file ? (
+                  <div className="flex h-8 items-center gap-1.5">
+                    <span className="truncate font-mono text-xs" title={row.value} aria-label={`File ${number}`}>
+                      {row.value.split(/[\\/]/).at(-1)}
+                    </span>
+                    <Button variant="ghost" className="h-7 px-2" onClick={() => pickFile(index)}>
+                      Change
+                    </Button>
+                    <Button variant="ghost" className="h-7 px-2" onClick={() => update(index, { file: false, value: '' })}>
+                      Text
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1">
+                    <Input
+                      className="font-mono text-xs"
+                      aria-label={`Value ${number}`}
+                      placeholder={extra ? 'Value' : undefined}
+                      value={row.value}
+                      onChange={(event) => update(index, { value: event.target.value })}
+                    />
+                    {chooseFile && (
+                      <Button variant="ghost" size="icon-sm" aria-label={`Choose a file for row ${number}`} title="Send a file" onClick={() => pickFile(index)}>
+                        <FileUp />
+                      </Button>
+                    )}
+                  </div>
+                )}
               </td>
               <td className="w-9 py-0.5 text-center">
                 {!extra && (

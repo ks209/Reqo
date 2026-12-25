@@ -21,6 +21,12 @@ test.beforeAll(async () => {
       return;
     }
     if (request.url === '/slow') return; // never answers
+    if (request.url === '/events') {
+      // An event stream that stays open.
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      response.write('data: {"tick": 1}\n\n');
+      return;
+    }
     const allowed = request.headers.authorization === `Bearer ${SECRET}`;
     response.writeHead(allowed ? 201 : 401, { 'Content-Type': 'application/json', 'X-Trace': 'abc' });
     response.end(allowed ? '{"orderId":12345678901234567890,"status":"PENDING"}' : '{"error":"no token"}');
@@ -221,8 +227,17 @@ test('follows a redirect, runs checks and cancels a request that hangs', async (
   await expect(page.getByText('The request was cancelled.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
 
+  // An event stream shows as it arrives, and stopping keeps what came.
+  await page.getByRole('textbox', { name: 'URL', exact: true }).fill(`${baseUrl}/events`);
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByLabel('Arriving response')).toContainText('"tick": 1');
+  await page.screenshot({ path: testInfo.outputPath('event-stream.png') });
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Stopped by you. This is what had arrived.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Response' })).toContainText('tick');
+
   // A quick test with content asks to be saved when the window closes.
-  await page.getByRole('button', { name: 'Close slow' }).click();
+  await page.getByRole('button', { name: 'Close events' }).click();
   await page.getByRole('button', { name: 'Don’t save' }).click();
   await app.close();
 });

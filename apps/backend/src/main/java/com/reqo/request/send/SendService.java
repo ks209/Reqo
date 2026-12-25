@@ -5,6 +5,7 @@ import com.reqo.common.security.SecretUnreadableException;
 import com.reqo.common.variables.CircularVariableException;
 import com.reqo.common.variables.VariableInterpolator;
 import com.reqo.environment.EnvironmentService;
+import com.reqo.request.RequestAuth;
 import com.reqo.request.RequestDefinition;
 import java.net.CookieHandler;
 import java.net.http.HttpRequest;
@@ -19,8 +20,10 @@ public class SendService {
     private final EnvironmentService environments;
     private final HttpSender sender;
     private final CookieJars cookieJars;
+    private final OAuthTokens oauthTokens;
 
-    SendService(EnvironmentService environments, HttpSender sender, CookieJars cookieJars) {
+    SendService(EnvironmentService environments, HttpSender sender, CookieJars cookieJars, OAuthTokens oauthTokens) {
+        this.oauthTokens = oauthTokens;
         this.environments = environments;
         this.sender = sender;
         this.cookieJars = cookieJars;
@@ -46,6 +49,19 @@ public class SendService {
         return send(definition, lookup, null, cookies);
     }
 
+    /** What has arrived of a response that is still coming in, such as an event stream, or null. */
+    public HttpSender.Progress progress(String sendId) {
+        return sender.progress(sendId);
+    }
+
+    private static String note(String stoppedBy) {
+        if (stoppedBy == null) {
+            return null;
+        }
+        return stoppedBy.equals("CANCEL") ? "Stopped by you. This is what had arrived."
+                : "The time limit ended the response. This is what had arrived.";
+    }
+
     /** Stops a send that is still waiting for its response. Returns whether there was one. */
     public boolean cancel(String sendId) {
         return sender.cancel(sendId);
@@ -53,13 +69,31 @@ public class SendService {
 
     private SendResult send(RequestDefinition definition, Function<String, String> lookup, String sendId,
             CookieHandler cookies) {
-        RequestAssembler assembler = assembler(lookup);
-        HttpRequest request;
-        try {
-            request = assemble(assembler, definition);
-        } catch (SendException e) {
-            return SendResult.failure(null, e);
+        boolean oauth = definition.auth().type() == RequestAuth.Type.OAUTH2;
+        for (int attempt = 0; ; attempt++) {
+            RequestAssembler assembler = assembler(lookup);
+            HttpRequest request;
+            try {
+                RequestDefinition sent = oauth
+                        ? definition.withAuth(definition.auth().withBearer(
+                                oauthTokens.token(definition.auth(), new VariableInterpolator(lookup))))
+                        : definition;
+                request = assemble(assembler, sent);
+            } catch (SendException e) {
+                return SendResult.failure(null, e);
+            }
+            SendResult result = send(definition, lookup, sendId, cookies, assembler, request);
+            // A token the server refused, though it had not expired yet, is asked for again once.
+            if (oauth && attempt == 0 && result.response() != null && result.response().status() == 401) {
+                oauthTokens.forget(definition.auth(), new VariableInterpolator(lookup));
+                continue;
+            }
+            return result;
         }
+    }
+
+    private SendResult send(RequestDefinition definition, Function<String, String> lookup, String sendId,
+            CookieHandler cookies, RequestAssembler assembler, HttpRequest request) {
         Integer seconds = definition.options().timeoutSeconds();
         try {
             HttpSender.Answer answer = sender.send(request, sendId, definition.options().followRedirects(),
@@ -67,7 +101,8 @@ public class SendService {
                     definition.options().keepCookies() ? cookies : null);
             VariableInterpolator expected = new VariableInterpolator(lookup);
             return new SendResult(answer.url().toString(), answer.response(), null,
-                    ResponseChecks.evaluate(answer.response(), definition.checks(), text -> interpolate(expected, text)));
+                    ResponseChecks.evaluate(answer.response(), definition.checks(), text -> interpolate(expected, text)),
+                    note(answer.stoppedBy()));
         } catch (SendException e) {
             return SendResult.failure(request.uri().toString(), e);
         }

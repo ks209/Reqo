@@ -9,15 +9,16 @@ import java.util.List;
  * @param url    the address after replacing variables, or after the last redirect that was followed; null if the
  *               request could not be built
  * @param checks the request's checks on the response, empty when there is none or no response
+ * @param note   a line about the response to show beside it, such as that it was stopped early, or null
  */
-public record SendResult(String url, Response response, Failure error, List<CheckResult> checks) {
+public record SendResult(String url, Response response, Failure error, List<CheckResult> checks, String note) {
 
     public SendResult {
         checks = checks == null ? List.of() : List.copyOf(checks);
     }
 
     public SendResult(String url, Response response, Failure error) {
-        this(url, response, error, List.of());
+        this(url, response, error, List.of(), null);
     }
 
     /**

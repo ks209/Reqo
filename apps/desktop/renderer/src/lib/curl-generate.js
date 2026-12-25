@@ -1,4 +1,5 @@
 import { AUTO_CONTENT_TYPES } from '@/features/requests/definition';
+import { graphqlBody } from './graphql';
 import { REFERENCE } from './variables';
 
 export const SHELLS = [
@@ -25,7 +26,7 @@ export function generateCurl(definition, shell = 'bash', resolve = (text) => tex
   const active = (rows) =>
     rows
       .filter(({ enabled, name }) => enabled && name.trim())
-      .map(({ name, value }) => ({ name: resolve(name), value: resolve(value) }));
+      .map(({ name, value, file }) => ({ name: resolve(name), value: resolve(value), file: Boolean(file) }));
 
   const params = active(definition.params);
   let headers = active(definition.headers);
@@ -37,6 +38,7 @@ export function generateCurl(definition, shell = 'bash', resolve = (text) => tex
 
   const credential = (value) => resolve(value ?? '');
   if (auth.type === 'BEARER') setHeader('Authorization', `Bearer ${credential(auth.token)}`);
+  if (auth.type === 'OAUTH2') setHeader('Authorization', 'Bearer <access token>');
   if (auth.type === 'BASIC') {
     headers = headers.filter((header) => header.name.trim().toLowerCase() !== 'authorization');
     options.push(['-u', `${resolve(auth.username)}:${credential(auth.password)}`]);
@@ -49,13 +51,16 @@ export function generateCurl(definition, shell = 'bash', resolve = (text) => tex
 
   const data = [];
   if (body.type === 'JSON' || body.type === 'TEXT') data.push(['--data-raw', resolve(body.text)]);
+  if (body.type === 'GRAPHQL') data.push(['--data-raw', graphqlBody(resolve(body.text), resolve(body.variables ?? ''))]);
   if (body.type === 'FORM_URLENCODED') {
     const text = active(body.fields).map(pair).join('&');
     data.push(['--data-raw', text]);
   }
   if (body.type === 'MULTIPART') {
     headers = headers.filter((header) => header.name.trim().toLowerCase() !== 'content-type');
-    active(body.fields).forEach(({ name, value }) => data.push(['--form-string', `${name}=${value}`]));
+    active(body.fields).forEach(({ name, value, file }) =>
+      data.push(file ? ['-F', `${name}=@${value}`] : ['--form-string', `${name}=${value}`]),
+    );
   }
   const automatic = AUTO_CONTENT_TYPES[body.type];
   const hasType = headers.some((header) => header.name.trim().toLowerCase() === 'content-type');

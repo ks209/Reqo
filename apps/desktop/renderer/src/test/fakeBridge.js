@@ -99,6 +99,7 @@ export function installWorkspaceBridge({
       delete: vi.fn(async (id) => without('requests', id)),
       send: vi.fn(),
       cancel: vi.fn(async () => ok(null)),
+      progress: vi.fn(async () => ok(null)),
       cookies: vi.fn(async () => ok(state.cookies ?? [])),
       clearCookies: vi.fn(async () => {
         state.cookies = [];
@@ -146,6 +147,9 @@ export function installWorkspaceBridge({
         state.mockLog = [];
         return ok();
       }),
+    },
+    files: {
+      choose: vi.fn(async () => ok(state.chosenFile ?? null)),
     },
     history: {
       list: vi.fn(async () => ok(state.history.map(({ definition, result, ...summary }) => summary))),

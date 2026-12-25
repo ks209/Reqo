@@ -13,10 +13,11 @@ const SEND_GRACE_MS = 10_000;
  * @param allowedOrigin the only origin whose top-level page may call these handlers
  * @param saveFile      asks where to save a file and writes it there: ({ title, defaultName, filters, content }) => saved
  * @param agent         AI assistants' access: { state(), setEnabled(enabled) }
+ * @param files         the files the user picked to upload: { choose(), check(definition) } (see chosen-files.js)
  */
-function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile, agent }) {
+function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile, agent, files }) {
   const handlers = {
-    ...createHandlers(backend, nativeTheme, saveFile),
+    ...createHandlers(backend, nativeTheme, saveFile, files),
     'agent:state': () => agent.state(),
     'agent:set-enabled': (enabled) => agent.setEnabled(enabled === true),
   };
@@ -30,8 +31,18 @@ function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile, a
   }
 }
 
+/** Without a file dialog, no request may upload a file. */
+const NO_FILES = {
+  choose: async () => null,
+  check: async (definition) => {
+    if (definition?.body?.type === 'MULTIPART' && definition.body.fields?.some?.((field) => field?.file === true)) {
+      throw new Error('Files can be chosen only in the app.');
+    }
+  },
+};
+
 /** One fixed backend call per channel. Ids are checked because they become part of a path. */
-function createHandlers(backend, nativeTheme, saveFile) {
+function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES) {
   const inProject = (projectId, resource) => `/api/projects/${id(projectId)}/${resource}`;
   return {
     'backend:status': () => backend.status,
@@ -59,13 +70,16 @@ function createHandlers(backend, nativeTheme, saveFile) {
 
     'requests:list': (projectId) => backend.request('GET', inProject(projectId, 'requests')),
     'requests:get': (requestId) => backend.request('GET', `/api/requests/${id(requestId)}`),
-    'requests:create': (collectionId, request) =>
+    'requests:create': async (collectionId, request) =>
+      (await files.check(request?.definition)) ??
       backend.request('POST', `/api/collections/${id(collectionId)}/requests`, requestInput(request)),
-    'requests:update': (requestId, request) =>
+    'requests:update': async (requestId, request) =>
+      (await files.check(request?.definition)) ??
       backend.request('PUT', `/api/requests/${id(requestId)}`, requestInput(request)),
     'requests:delete': (requestId) => backend.request('DELETE', `/api/requests/${id(requestId)}`),
     // `from` says where the request came from, for the history: { projectId, requestId, name }, and its sendId.
-    'requests:send': (environmentId, definition, from) =>
+    'requests:send': async (environmentId, definition, from) =>
+      (await files.check(definition)) ??
       backend.request(
         'POST',
         '/api/requests/send',
@@ -79,6 +93,10 @@ function createHandlers(backend, nativeTheme, saveFile) {
         },
         { timeoutMs: sendTimeoutMs(definition) },
       ),
+    // What has arrived of a response that is still coming in, such as an event stream. Null when nothing has.
+    'requests:progress': (id) => backend.request('GET', `/api/requests/send/${sendId(id)}/progress`),
+    // Opens a dialog, so only a file the user picks can be sent. Gives { path, name, sizeBytes } or null.
+    'files:choose': () => files.choose(),
     'requests:cookies': (environmentId) =>
       backend.request('GET', environmentId == null ? '/api/cookies' : `/api/cookies?environmentId=${id(environmentId)}`),
     'requests:clearCookies': (environmentId) =>

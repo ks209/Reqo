@@ -463,7 +463,7 @@ function RequestView({
             <>
               <ResizeHandle className={cn('bg-border', below ? 'h-px' : 'w-px')} />
               <Panel id="response" minSize={below ? 130 : 260}>
-                <ResponsePanel sending={tab.sending} result={tab.result} previous={tab.previous} onCancel={onCancel} />
+                <ResponsePanel sending={tab.sending} result={tab.result} previous={tab.previous} progress={tab.progress} onCancel={onCancel} />
               </Panel>
             </>
           )}

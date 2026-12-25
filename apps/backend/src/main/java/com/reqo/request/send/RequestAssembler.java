@@ -1,13 +1,22 @@
 package com.reqo.request.send;
 
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
 import com.reqo.common.variables.VariableInterpolator;
 import com.reqo.request.KeyValue;
 import com.reqo.request.RequestAuth;
 import com.reqo.request.RequestBodySpec;
 import com.reqo.request.RequestDefinition;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -18,6 +27,9 @@ import java.util.stream.Collectors;
 class RequestAssembler {
 
     private static final String CONTENT_TYPE = "Content-Type";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    /** All the files of one request together, read into memory to send. */
+    static final long MAX_FILE_BYTES = 50L * 1024 * 1024;
 
     private final VariableInterpolator variables;
     private String secretHeader;
@@ -52,6 +64,8 @@ class RequestAssembler {
     private void applyAuth(RequestAuth auth, List<KeyValue> params, List<KeyValue> headers) {
         switch (auth.type()) {
             case NONE -> {}
+            // The send service swaps it for the bearer token it got.
+            case OAUTH2 -> throw new IllegalStateException("An OAuth 2.0 token was not fetched first.");
             case BEARER -> replaceHeader(headers, "Authorization", "Bearer " + credential(auth.token(), "token"));
             case BASIC -> {
                 String pair = variables.apply(auth.username()) + ":" + credential(auth.password(), "password");
@@ -104,7 +118,7 @@ class RequestAssembler {
 
     private List<KeyValue> resolve(List<KeyValue> rows) {
         return rows.stream().filter(KeyValue::active)
-                .map(row -> new KeyValue(variables.apply(row.name()), variables.apply(row.value()), true))
+                .map(row -> new KeyValue(variables.apply(row.name()), variables.apply(row.value()), true, row.file()))
                 .toList();
     }
 
@@ -122,7 +136,27 @@ class RequestAssembler {
                             .collect(Collectors.joining("&")),
                     "application/x-www-form-urlencoded");
             case MULTIPART -> multipart(resolve(spec.fields()));
+            case GRAPHQL -> graphql(variables.apply(spec.text()), variables.apply(spec.variables()));
         };
+    }
+
+    /** A GraphQL query goes as JSON: {"query": ..., "variables": {...}}. */
+    private static Body graphql(String query, String variablesJson) {
+        ObjectNode payload = JSON.createObjectNode();
+        payload.put("query", query);
+        if (!variablesJson.isBlank()) {
+            JsonNode parsed;
+            try {
+                parsed = JSON.readTree(variablesJson);
+            } catch (JacksonException e) {
+                throw new SendException("INVALID_BODY", "The GraphQL variables are not valid JSON.");
+            }
+            if (!parsed.isObject()) {
+                throw new SendException("INVALID_BODY", "Write the GraphQL variables as a JSON object, such as {\"id\": 1}.");
+            }
+            payload.set("variables", parsed);
+        }
+        return text(JSON.writeValueAsString(payload), "application/json");
     }
 
     private static Body text(String text, String contentType) {
@@ -131,15 +165,58 @@ class RequestAssembler {
 
     private static Body multipart(List<KeyValue> fields) {
         String boundary = "reqo-" + UUID.randomUUID();
-        StringBuilder text = new StringBuilder();
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        long total = 0;
         for (KeyValue field : fields) {
-            String name = field.name().replace("\"", "%22").replace("\r", "%0D").replace("\n", "%0A");
-            text.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"").append(name)
-                    .append("\"\r\n\r\n").append(field.value()).append("\r\n");
+            StringBuilder head = new StringBuilder("--").append(boundary)
+                    .append("\r\nContent-Disposition: form-data; name=\"").append(quoted(field.name())).append('"');
+            byte[] content;
+            if (field.file()) {
+                Path path = Path.of(field.value());
+                content = readFile(path, MAX_FILE_BYTES - total);
+                total += content.length;
+                head.append("; filename=\"").append(quoted(path.getFileName().toString())).append("\"\r\nContent-Type: ")
+                        .append(contentType(path));
+            } else {
+                content = field.value().getBytes(StandardCharsets.UTF_8);
+            }
+            body.writeBytes(head.append("\r\n\r\n").toString().getBytes(StandardCharsets.UTF_8));
+            body.writeBytes(content);
+            body.writeBytes("\r\n".getBytes(StandardCharsets.UTF_8));
         }
-        text.append("--").append(boundary).append("--\r\n");
+        body.writeBytes(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
         // Only this value carries the boundary, so a typed Content-Type would make the body unreadable.
-        return new Body(text.toString().getBytes(StandardCharsets.UTF_8),
-                "multipart/form-data; boundary=" + boundary, true);
+        return new Body(body.toByteArray(), "multipart/form-data; boundary=" + boundary, true);
+    }
+
+    private static String quoted(String text) {
+        return text.replace("\"", "%22").replace("\r", "%0D").replace("\n", "%0A");
+    }
+
+    private static byte[] readFile(Path path, long room) {
+        try {
+            if (!Files.isRegularFile(path)) {
+                throw new SendException("FILE_NOT_FOUND", "The file " + path + " is not there any more. Choose it again.");
+            }
+            if (Files.size(path) > room) {
+                throw new SendException("FILE_TOO_LARGE",
+                        "The files of a request can be " + MAX_FILE_BYTES / (1024 * 1024) + " MB at most.");
+            }
+            return Files.readAllBytes(path);
+        } catch (IOException e) {
+            throw new SendException("FILE_NOT_READ", "The file " + path + " could not be read.");
+        }
+    }
+
+    private static String contentType(Path path) {
+        try {
+            String probed = Files.probeContentType(path);
+            if (probed != null) {
+                return probed;
+            }
+        } catch (IOException ignored) {
+            // Falls back to the generic type.
+        }
+        return "application/octet-stream";
     }
 }

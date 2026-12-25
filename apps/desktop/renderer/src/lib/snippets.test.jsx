@@ -16,6 +16,29 @@ const JSON_POST = define({
 const resolve = (text) => text.replace('{{base}}', 'https://x.test').replace('{{token}}', 't0k');
 
 describe('code snippets', () => {
+  it('writes GraphQL as JSON, files by their path and OAuth 2.0 as the token Reqo gets', () => {
+    const graphql = define({
+      method: 'POST',
+      url: 'x.test/graphql',
+      auth: { ...BLANK_DEFINITION.auth, type: 'OAUTH2' },
+      body: { ...BLANK_DEFINITION.body, type: 'GRAPHQL', text: 'query { me }', variables: '{"id": 1}' },
+    });
+    expect(assemble(graphql).body.text).toBe('{"query":"query { me }","variables":{"id":1}}');
+    expect(assemble(graphql).headers).toContainEqual({ name: 'Authorization', value: 'Bearer <access token>' });
+
+    const upload = define({
+      method: 'POST',
+      url: 'x.test/up',
+      body: { ...BLANK_DEFINITION.body, type: 'MULTIPART', fields: [on('title', 'Cat'), { ...on('photo', '/pics/cat.png'), file: true }] },
+    });
+    expect(generateSnippet(upload, 'bash')).toContain('-F photo=@/pics/cat.png');
+    expect(generateSnippet(upload, 'httpie')).toContain('photo@/pics/cat.png');
+    expect(generateSnippet(upload, 'python')).toContain('"photo": ("cat.png", open("/pics/cat.png", "rb"))');
+    expect(generateSnippet(upload, 'fetch')).toContain('form.append("photo", await openAsBlob("/pics/cat.png"), "cat.png");');
+    expect(generateSnippet(upload, 'java')).toContain('HttpRequest.BodyPublishers.ofFile(Path.of("/pics/cat.png"))');
+    expect(generateSnippet(upload, 'okhttp')).toContain('.addFormDataPart("photo", "cat.png", File("/pics/cat.png").asRequestBody())');
+  });
+
   it('puts the auth, the query and the automatic content type on the wire like the backend', () => {
     expect(assemble(JSON_POST, resolve)).toEqual({
       method: 'POST',

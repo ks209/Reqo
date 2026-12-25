@@ -6,6 +6,7 @@ const { createAgentBridge } = require('./agent-bridge');
 const { BackendManager, JVM_OPTIONS } = require('./backend-manager');
 const { loadEncryptionKey } = require('./encryption-key');
 const { createFastStart } = require('./fast-start');
+const { createChosenFiles } = require('./chosen-files');
 const { createHandlers, registerIpc } = require('./ipc');
 const { SCHEME, ORIGIN, createRendererHandler } = require('./renderer-protocol');
 
@@ -44,6 +45,10 @@ async function saveFile({ title, defaultName, filters, content }) {
   await writeFile(filePath, content, 'utf8');
   return true;
 }
+const chosenFiles = createChosenFiles({
+  file: () => path.join(app.getPath('userData'), 'chosen-files.json'),
+  showOpenDialog: (options) => (mainWindow ? dialog.showOpenDialog(mainWindow, options) : dialog.showOpenDialog(options)),
+});
 let backend = null;
 let backendStopped = false;
 
@@ -102,7 +107,7 @@ function launch() {
     }
   });
   agent = createAgent();
-  registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin: rendererOrigin, saveFile, agent });
+  registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin: rendererOrigin, saveFile, agent, files: chosenFiles });
 
   createWindow();
   backend.start();
@@ -116,7 +121,7 @@ function launch() {
 function createAgent() {
   const settingsFile = path.join(app.getPath('userData'), 'agent-settings.json');
   const bridge = createAgentBridge({
-    handlers: createHandlers(backend, nativeTheme, null),
+    handlers: createHandlers(backend, nativeTheme, null, chosenFiles),
     file: path.join(app.getPath('userData'), 'agent.json'),
     onChange: (operation) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('workspace:changed', operation);

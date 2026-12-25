@@ -37,7 +37,7 @@ function fakeHandlers() {
         params: [],
         headers: [{ name: 'X-Api-Key', value: 'real-key', enabled: true }],
         body: { type: 'NONE', text: '', fields: [] },
-        auth: { type: 'BEARER', token: 'real-token' },
+        auth: { type: 'BEARER', token: 'real-token', oauth2: { tokenUrl: 'https://id.test/token', clientId: 'app', clientSecret: 'real-client-secret' } },
       },
     },
     environment: { id: ENVIRONMENT, name: 'Local', variables: [{ name: 'password', value: 'hunter2', secret: true }] },
@@ -139,6 +139,7 @@ test('never shows credentials, and keeps them when the mask is sent back', async
   await use('save_request', { requestId: REQUEST, name: 'Login', definition: read.definition });
   assert.equal(stored.request.definition.auth.token, 'real-token');
   assert.equal(stored.request.definition.headers[0].value, 'real-key');
+  assert.equal(stored.request.definition.auth.oauth2.clientSecret, 'real-client-secret');
   assert.equal(stored.request.definition.url, '{{baseUrl}}/sign-in');
   assert.ok(changes.includes('requests:update'));
 

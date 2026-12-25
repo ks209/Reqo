@@ -27,7 +27,7 @@ import org.springframework.stereotype.Component;
 
 /** Sends a built request and waits for the whole response, within a time and a size limit. */
 @Component
-class HttpSender {
+public class HttpSender {
 
     static final int MAX_BODY_BYTES = 5 * 1024 * 1024;
     static final int MAX_REDIRECTS = 10;
@@ -44,8 +44,17 @@ class HttpSender {
         this.timeout = properties.timeout();
     }
 
-    /** A response, and the address that gave it, which differs from the request's after a redirect. */
-    record Answer(SendResult.Response response, URI url) {}
+    /**
+     * A response, and the address that gave it, which differs from the request's after a redirect.
+     *
+     * @param stoppedBy null when the body came to its end, else "CANCEL" or "TIME_LIMIT", which ended it early
+     */
+    record Answer(SendResult.Response response, URI url, String stoppedBy) {}
+
+    private static final int PROGRESS_BYTES = 64 * 1024;
+
+    /** What has arrived of a response that is still coming in, such as an event stream: its last 64 KB. */
+    public record Progress(int status, String contentType, String body, long sizeBytes) {}
 
     /**
      * @param sendId        names the exchange so that {@link #cancel} can stop it, or null
@@ -70,7 +79,8 @@ class HttpSender {
                 keepCookies(response, cookies);
                 URI next = followRedirects ? redirectTarget(response) : null;
                 if (next == null) {
-                    return new Answer(toResponse(response, (System.nanoTime() - started) / 1_000_000), current.uri());
+                    return new Answer(toResponse(response, (System.nanoTime() - started) / 1_000_000), current.uri(),
+                            response.body().stopped() ? exchange.stoppedBy() : null);
                 }
                 if (hop == MAX_REDIRECTS) {
                     throw new SendException("TOO_MANY_REDIRECTS",
@@ -85,7 +95,16 @@ class HttpSender {
         }
     }
 
-    /** Stops an exchange that is still waiting. Returns whether there was one. */
+    /** What has arrived of a response that is still coming in, or null when none has started to. */
+    Progress progress(String sendId) {
+        Exchange exchange = running.get(sendId);
+        return exchange == null ? null : exchange.progress();
+    }
+
+    /**
+     * Stops an exchange that is still waiting. A response whose body is still coming in keeps what has arrived.
+     * Returns whether there was one.
+     */
     boolean cancel(String sendId) {
         Exchange exchange = running.get(sendId);
         if (exchange == null) {
@@ -96,8 +115,9 @@ class HttpSender {
     }
 
     private HttpResponse<CappedBody> exchange(HttpRequest request, Exchange exchange, long deadline, Duration limit) {
+        exchange.nextHop();
         CompletableFuture<HttpResponse<CappedBody>> pending =
-                client.sendAsync(request, info -> CappedBody.subscriber(MAX_BODY_BYTES));
+                client.sendAsync(request, info -> exchange.receiving(info, CappedBody.subscriber(MAX_BODY_BYTES)));
         if (!exchange.start(pending)) {
             throw cancelled();
         }
@@ -108,6 +128,15 @@ class HttpSender {
             }
             return pending.get(left, TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
+            // An event stream never ends by itself, so what came within the time limit is the answer. Any other
+            // body that stalls is a failure.
+            if (exchange.streaming() && exchange.finishEarly("TIME_LIMIT")) {
+                try {
+                    return pending.get(5, TimeUnit.SECONDS);
+                } catch (InterruptedException | ExecutionException | TimeoutException | CancellationException ignored) {
+                    // Falls through to the time-out.
+                }
+            }
             pending.cancel(true);
             throw timedOut(limit);
         } catch (CancellationException e) {
@@ -261,6 +290,51 @@ class HttpSender {
 
         private CompletableFuture<?> pending;
         private boolean cancelled;
+        private HttpResponse.ResponseInfo info;
+        private CappedBody.Subscriber body;
+        private String stoppedBy;
+
+        synchronized void nextHop() {
+            info = null;
+            body = null;
+        }
+
+        synchronized CappedBody.Subscriber receiving(HttpResponse.ResponseInfo arrived, CappedBody.Subscriber next) {
+            info = arrived;
+            body = next;
+            return next;
+        }
+
+        synchronized Progress progress() {
+            if (info == null) {
+                return null;
+            }
+            String contentType = info.headers().firstValue("Content-Type").orElse(null);
+            byte[] bytes = body.snapshot();
+            // Only the end is shown while it arrives, so asking often stays cheap.
+            byte[] tail = bytes.length <= PROGRESS_BYTES ? bytes
+                    : java.util.Arrays.copyOfRange(bytes, bytes.length - PROGRESS_BYTES, bytes.length);
+            return new Progress(info.statusCode(), contentType,
+                    BodyDecoder.decode(new CappedBody(tail, true, false), contentType), bytes.length);
+        }
+
+        /** Ends a body that is coming in with what has arrived. Returns false when there is none. */
+        synchronized boolean finishEarly(String reason) {
+            if (body == null || !body.finishEarly()) {
+                return false;
+            }
+            stoppedBy = reason;
+            return true;
+        }
+
+        synchronized boolean streaming() {
+            return info != null && info.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT)
+                    .startsWith("text/event-stream");
+        }
+
+        synchronized String stoppedBy() {
+            return stoppedBy;
+        }
 
         synchronized boolean start(CompletableFuture<?> next) {
             if (cancelled) {
@@ -272,6 +346,9 @@ class HttpSender {
         }
 
         synchronized void cancel() {
+            if (finishEarly("CANCEL")) {
+                return;
+            }
             cancelled = true;
             if (pending != null) {
                 pending.cancel(true);

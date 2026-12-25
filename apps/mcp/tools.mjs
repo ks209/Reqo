@@ -5,6 +5,9 @@ const id = (what) => z.string().uuid().describe(`The ${what}'s id.`);
 const optionalId = (what) => id(what).optional();
 
 const keyValue = z.object({ name: z.string(), value: z.string(), enabled: z.boolean().default(true) });
+const formField = keyValue.extend({
+  file: z.boolean().optional().describe('A file to upload, for MULTIPART. Only files the user picked in Reqo can be sent.'),
+});
 
 const definition = z
   .object({
@@ -14,20 +17,32 @@ const definition = z
     headers: z.array(keyValue).default([]),
     body: z
       .object({
-        type: z.enum(['NONE', 'JSON', 'TEXT', 'FORM_URLENCODED', 'MULTIPART']),
-        text: z.string().default(''),
-        fields: z.array(keyValue).default([]),
+        type: z.enum(['NONE', 'JSON', 'TEXT', 'FORM_URLENCODED', 'MULTIPART', 'GRAPHQL']),
+        text: z.string().default('').describe('The body, or the query for GRAPHQL.'),
+        fields: z.array(formField).default([]),
+        variables: z.string().default('').describe('For GRAPHQL: the variables as a JSON object.'),
       })
-      .default({ type: 'NONE', text: '', fields: [] }),
+      .default({ type: 'NONE', text: '', fields: [], variables: '' }),
     auth: z
       .object({
-        type: z.enum(['NONE', 'BEARER', 'BASIC', 'API_KEY']),
+        type: z.enum(['NONE', 'BEARER', 'BASIC', 'API_KEY', 'OAUTH2']),
         token: z.string().nullish(),
         username: z.string().nullish(),
         password: z.string().nullish(),
         keyName: z.string().nullish(),
         keyValue: z.string().nullish(),
         keyIn: z.enum(['HEADER', 'QUERY']).nullish(),
+        oauth2: z
+          .object({
+            grant: z.enum(['CLIENT_CREDENTIALS', 'PASSWORD']).default('CLIENT_CREDENTIALS'),
+            tokenUrl: z.string().default(''),
+            clientId: z.string().default(''),
+            clientSecret: z.string().nullish(),
+            scope: z.string().default(''),
+            clientIn: z.enum(['HEADER', 'BODY']).default('HEADER'),
+          })
+          .nullish()
+          .describe('For OAUTH2. Reqo gets the token and sends it as a bearer token; PASSWORD uses username and password.'),
       })
       .default({ type: 'NONE' }),
     checks: z

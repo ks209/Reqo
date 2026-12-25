@@ -1,5 +1,6 @@
 import { AUTO_CONTENT_TYPES } from '@/features/requests/definition';
 import { generateCurl } from './curl-generate';
+import { graphqlBody } from './graphql';
 
 /** The languages a request can be copied as. cURL comes in one flavour for each shell. */
 export const LANGUAGES = [
@@ -34,7 +35,7 @@ export function assemble(definition, resolve = (text) => text) {
   const active = (rows) =>
     rows
       .filter(({ enabled, name }) => enabled && name.trim())
-      .map(({ name, value }) => ({ name: resolve(name).trim(), value: resolve(value) }));
+      .map(({ name, value, file }) => ({ name: resolve(name).trim(), value: resolve(value), ...(file ? { file: true } : {}) }));
   const params = active(definition.params);
   let headers = active(definition.headers);
   const setHeader = (name, value) => {
@@ -43,6 +44,7 @@ export function assemble(definition, resolve = (text) => text) {
   };
   const credential = (value) => resolve(value ?? '');
   if (auth.type === 'BEARER') setHeader('Authorization', `Bearer ${credential(auth.token)}`);
+  if (auth.type === 'OAUTH2') setHeader('Authorization', OAUTH_PLACEHOLDER);
   if (auth.type === 'BASIC') {
     setHeader('Authorization', `Basic ${base64(`${resolve(auth.username)}:${credential(auth.password)}`)}`);
   }
@@ -54,6 +56,7 @@ export function assemble(definition, resolve = (text) => text) {
 
   let payload = null;
   if (body.type === 'JSON' || body.type === 'TEXT') payload = { kind: 'text', text: resolve(body.text) };
+  if (body.type === 'GRAPHQL') payload = { kind: 'text', text: graphqlBody(resolve(body.text), resolve(body.variables ?? '')) };
   if (body.type === 'FORM_URLENCODED') payload = { kind: 'form', fields: active(body.fields) };
   if (body.type === 'MULTIPART') payload = { kind: 'multipart', fields: active(body.fields) };
   const automatic = AUTO_CONTENT_TYPES[body.type];
@@ -63,6 +66,11 @@ export function assemble(definition, resolve = (text) => text) {
 
   return { method, url: buildUrl(resolve(definition.url), params), headers, body: payload };
 }
+
+/** What Reqo sends for an OAuth 2.0 request: the token it gets first. */
+export const OAUTH_PLACEHOLDER = 'Bearer <access token>';
+
+const fileName = (path) => path.split(/[\\/]/).at(-1);
 
 function buildUrl(typed, params) {
   let url = typed.trim().replace(/#.*$/s, '');
@@ -99,7 +107,7 @@ const WRITERS = {
     parts.push(method, shellWord(url));
     headers.forEach(({ name, value }) => parts.push(shellWord(`${name}:${value}`)));
     if (body?.kind === 'form' || body?.kind === 'multipart') {
-      body.fields.forEach(({ name, value }) => parts.push(shellWord(`${name}=${value}`)));
+      body.fields.forEach(({ name, value, file }) => parts.push(shellWord(`${name}${file ? '@' : '='}${value}`)));
       return parts.join(' ');
     }
     const command = parts.join(' ');
@@ -115,7 +123,15 @@ const WRITERS = {
     if (body?.kind === 'text') lines.push(`  body: ${js(body.text)},`);
     if (body?.kind === 'form') lines.push(`  body: new URLSearchParams(${js(formText(body.fields))}),`);
     if (body?.kind === 'multipart') {
-      before = ['const form = new FormData();', ...body.fields.map(({ name, value }) => `form.append(${js(name)}, ${js(value)});`), ''];
+      const files = body.fields.some(({ file }) => file);
+      before = [
+        ...(files ? ["import { openAsBlob } from 'node:fs';", ''] : []),
+        'const form = new FormData();',
+        ...body.fields.map(({ name, value, file }) =>
+          file ? `form.append(${js(name)}, await openAsBlob(${js(value)}), ${js(fileName(value))});` : `form.append(${js(name)}, ${js(value)});`,
+        ),
+        '',
+      ];
       lines.push('  body: form,');
     }
     return [...before, ...lines, '});', 'console.log(response.status, await response.text());'].join('\n');
@@ -129,7 +145,9 @@ const WRITERS = {
     if (body?.kind === 'text') args.push(`data=${python(body.text)}.encode("utf-8")`);
     if (body?.kind === 'form') args.push(`data={${body.fields.map(({ name, value }) => `${python(name)}: ${python(value)}`).join(', ')}}`);
     if (body?.kind === 'multipart') {
-      args.push(`files={${body.fields.map(({ name, value }) => `${python(name)}: (None, ${python(value)})`).join(', ')}}`);
+      const part = ({ name, value, file }) =>
+        `${python(name)}: ${file ? `(${python(fileName(value))}, open(${python(value)}, "rb"))` : `(None, ${python(value)})`}`;
+      args.push(`files={${body.fields.map(part).join(', ')}}`);
     }
     return ['import requests', '', `response = requests.request(\n    ${args.join(',\n    ')},\n)`, 'print(response.status_code, response.text)'].join('\n');
   },
@@ -141,11 +159,22 @@ const WRITERS = {
     if (body?.kind === 'form') publisher = `HttpRequest.BodyPublishers.ofString(${js(formText(body.fields))})`;
     if (body?.kind === 'multipart') {
       const boundary = 'ReqoBoundary';
-      const text = body.fields
-        .map(({ name, value }) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`)
-        .join('') + `--${boundary}--\r\n`;
+      // Text runs between the files, which are read as they are sent.
+      const pieces = [];
+      let text = '';
+      body.fields.forEach(({ name, value, file }) => {
+        text += `--${boundary}\r\nContent-Disposition: form-data; name="${name}"`;
+        if (!file) {
+          text += `\r\n\r\n${value}\r\n`;
+          return;
+        }
+        text += `; filename="${fileName(value)}"\r\nContent-Type: application/octet-stream\r\n\r\n`;
+        pieces.push(`HttpRequest.BodyPublishers.ofString(${js(text)})`, `HttpRequest.BodyPublishers.ofFile(Path.of(${js(value)}))`);
+        text = '\r\n';
+      });
+      pieces.push(`HttpRequest.BodyPublishers.ofString(${js(text + `--${boundary}--\r\n`)})`);
       extra.push({ name: 'Content-Type', value: `multipart/form-data; boundary=${boundary}` });
-      publisher = `HttpRequest.BodyPublishers.ofString(${js(text)})`;
+      publisher = pieces.length === 1 ? pieces[0] : `HttpRequest.BodyPublishers.concat(\n            ${pieces.join(',\n            ')})`;
     }
     return [
       'HttpClient client = HttpClient.newHttpClient();',
@@ -173,7 +202,11 @@ const WRITERS = {
     if (body?.kind === 'multipart') {
       lines.push(
         'val body = MultipartBody.Builder().setType(MultipartBody.FORM)',
-        ...body.fields.map(({ name, value }) => `    .addFormDataPart(${kotlin(name)}, ${kotlin(value)})`),
+        ...body.fields.map(({ name, value, file }) =>
+          file
+            ? `    .addFormDataPart(${kotlin(name)}, ${kotlin(fileName(value))}, File(${kotlin(value)}).asRequestBody())`
+            : `    .addFormDataPart(${kotlin(name)}, ${kotlin(value)})`,
+        ),
         '    .build()',
       );
       requestBody = 'body';

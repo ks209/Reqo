@@ -13,11 +13,28 @@ import { cn } from '@/lib/utils';
  * @param result  the backend's SendResult. It may be null only while sending.
  * @param request a captured request to show beside the response: { headers, body }. Hides credentials in both.
  * @param previous the response before this one, { status, body }, to compare with
+ * @param progress what has arrived while sending, { status, contentType, body, sizeBytes }, such as an event stream
  */
-export function ResponsePanel({ sending = false, result, request, previous = null, onCancel }) {
+export function ResponsePanel({ sending = false, result, request, previous = null, progress = null, onCancel }) {
   return (
     <section aria-label="Response" aria-busy={sending} className="flex h-full min-h-0 flex-col">
-      {sending ? (
+      {sending && progress ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <p role="status" className="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-muted-foreground">
+            <LoaderCircle className="size-4 animate-spin" />
+            <span className="font-medium text-foreground tabular-nums">{progress.status}</span>
+            Receiving… {formatSize(progress.sizeBytes)}
+            {onCancel && (
+              <Button variant="ghost" className="h-7 px-2" title="Stop and keep what arrived (Esc)" onClick={onCancel}>
+                Stop
+              </Button>
+            )}
+          </p>
+          <pre aria-label="Arriving response" className="min-h-0 flex-1 overflow-auto p-4 font-mono text-xs whitespace-pre-wrap select-text">
+            {progress.body}
+          </pre>
+        </div>
+      ) : sending ? (
         <p role="status" className="flex items-center gap-2 p-4 text-muted-foreground">
           <LoaderCircle className="size-4 animate-spin" /> Waiting for the response…
           {onCancel && (
@@ -39,6 +56,7 @@ export function ResponsePanel({ sending = false, result, request, previous = nul
               {result.url && <p className="font-mono text-xs break-all text-muted-foreground">{result.url}</p>}
             </div>
           )}
+          {result.note && <p className="shrink-0 border-b px-4 py-1.5 text-muted-foreground">{result.note}</p>}
           {(result.response || request) && <Parts url={result.url} response={result.response} request={request} checks={result.checks ?? []} previous={previous} />}
         </>
       )}

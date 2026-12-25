@@ -2,6 +2,7 @@ package com.reqo.request;
 
 import com.reqo.history.HistoryService;
 import com.reqo.request.send.CookieJars;
+import com.reqo.request.send.HttpSender;
 import com.reqo.request.send.SendInput;
 import com.reqo.request.send.SendResult;
 import com.reqo.request.send.SendService;
@@ -10,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -88,6 +90,13 @@ class RequestController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void clearCookies(@RequestParam(required = false) String environmentId) {
         cookieJars.clear(environmentId);
+    }
+
+    /** What has arrived of a response that is still coming in, such as an event stream. Empty when nothing has. */
+    @GetMapping("/api/requests/send/{sendId}/progress")
+    ResponseEntity<HttpSender.Progress> progress(@PathVariable @Pattern(regexp = SendInput.SEND_ID) String sendId) {
+        HttpSender.Progress progress = sender.progress(sendId);
+        return progress == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(progress);
     }
 
     /** Stops a send that is still waiting. Nothing happens when it has already finished. */

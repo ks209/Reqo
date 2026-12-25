@@ -260,6 +260,46 @@ class SendApiTest extends ApiTest {
     }
 
     @Test
+    void showsAnEventStreamAsItArrivesAndKeepsItWhenStopped() throws Exception {
+        server.createContext("/events", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write("data: one\n\n".getBytes(StandardCharsets.UTF_8));
+            exchange.getResponseBody().flush();
+            try {
+                Thread.sleep(30_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+
+        // Stopped by the time limit, it keeps what came.
+        send("null", get("/events")).andExpect(jsonPath("$.error").isEmpty())
+                .andExpect(jsonPath("$.response.body").value("data: one\n\n"))
+                .andExpect(jsonPath("$.note", containsString("time limit")));
+
+        CompletableFuture<String> pending = CompletableFuture.supplyAsync(() -> {
+            try {
+                return call(POST, "/api/requests/send", "{\"environmentId\":null,\"sendId\":\"stream-1\",\"definition\":"
+                        + "{\"method\":\"GET\",\"url\":\"" + base + "/events\",\"options\":{\"timeoutSeconds\":20}}}")
+                        .andReturn().getResponse().getContentAsString();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }, executor);
+        String progress = "";
+        for (int tries = 0; tries < 50 && !progress.contains("one"); tries++) {
+            Thread.sleep(100);
+            progress = call(org.springframework.http.HttpMethod.GET, "/api/requests/send/stream-1/progress")
+                    .andReturn().getResponse().getContentAsString();
+        }
+        assertThat(progress).contains("\"status\":200").contains("data: one");
+        call(POST, "/api/requests/send/stream-1/cancel").andExpect(status().isNoContent());
+        assertThat(pending.get(5, TimeUnit.SECONDS)).contains("Stopped by you").contains("data: one");
+        call(org.springframework.http.HttpMethod.GET, "/api/requests/send/stream-1/progress").andExpect(status().isNoContent());
+    }
+
+    @Test
     void runsTheChecksOfTheRequest() throws Exception {
         String environment = createdId("/api/projects/" + newProject() + "/environments",
                 "{\"name\":\"Local\",\"variables\":[{\"name\":\"created\",\"value\":\"201\",\"secret\":false}]}");

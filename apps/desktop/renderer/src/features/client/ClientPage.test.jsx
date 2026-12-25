@@ -128,6 +128,52 @@ describe('API client', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
   });
 
+  it('sends a GraphQL query, a picked file and OAuth 2.0 settings', async () => {
+    const bridge = await start();
+    await user.click(request().getByRole('tab', { name: 'Body' }));
+    await user.selectOptions(screen.getByLabelText('Body type'), 'GRAPHQL');
+    fireEvent.change(screen.getByLabelText('GraphQL query'), { target: { value: 'query { me }' } });
+    fireEvent.change(screen.getByLabelText('GraphQL variables'), { target: { value: '[1]' } });
+    expect(screen.getByText(/JSON/, { selector: '.text-warning' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('GraphQL variables'), { target: { value: '{"id": 1}' } });
+    await user.type(url(), 'x.test{Enter}');
+    expect(bridge.requests.send.mock.calls[0][1].body).toMatchObject({ type: 'GRAPHQL', text: 'query { me }', variables: '{"id": 1}' });
+
+    await user.selectOptions(screen.getByLabelText('Body type'), 'MULTIPART');
+    bridge.files.choose.mockResolvedValue({ ok: true, data: { path: 'C:\\pics\\cat.png', name: 'cat.png', sizeBytes: 3 } });
+    await user.click(screen.getByRole('button', { name: 'Choose a file for row 1' }));
+    expect(await screen.findByLabelText('File 1')).toHaveTextContent('cat.png');
+    expect(screen.getByLabelText('Name 1')).toHaveValue('cat');
+
+    await user.click(request().getByRole('tab', { name: /Auth/ }));
+    await user.selectOptions(screen.getByLabelText('Auth type'), 'OAUTH2');
+    await user.type(screen.getByLabelText('Token URL'), 'https://id.test/token');
+    await user.type(screen.getByLabelText('Client id'), 'app');
+    await user.selectOptions(screen.getByLabelText('Grant'), 'PASSWORD');
+    expect(screen.getByLabelText('Username')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    const [, definition] = bridge.requests.send.mock.calls[1];
+    expect(definition.body.fields).toEqual([{ name: 'cat', value: 'C:\\pics\\cat.png', enabled: true, file: true }]);
+    expect(definition.auth).toMatchObject({
+      type: 'OAUTH2',
+      oauth2: { grant: 'PASSWORD', tokenUrl: 'https://id.test/token', clientId: 'app', clientIn: 'HEADER' },
+    });
+  });
+
+  it('shows an event stream as it arrives, and keeps it when stopped', async () => {
+    const bridge = await start();
+    let answer;
+    bridge.requests.send.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    bridge.requests.progress.mockResolvedValue({ ok: true, data: { status: 200, contentType: 'text/event-stream', body: 'data: one\n\n', sizeBytes: 11 } });
+    await user.type(url(), 'x.test/events{Enter}');
+    expect(await screen.findByLabelText('Arriving response', {}, { timeout: 3000 })).toHaveTextContent('data: one');
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(bridge.requests.cancel).toHaveBeenCalled();
+    answer({ ok: true, data: { url: 'http://x.test/events', response: { ...RESPONSE, body: 'data: one\n\n' }, error: null, checks: [], note: 'Stopped by you. This is what had arrived.' } });
+    expect(await screen.findByText('Stopped by you. This is what had arrived.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Arriving response')).not.toBeInTheDocument();
+  });
+
   it('keeps cookies on request, and shows and clears them', async () => {
     const bridge = await start();
     bridge.requests.cookies.mockResolvedValue({ ok: true, data: [{ domain: 'x.test', path: '/', name: 'session', value: 's3cret', expiresInSeconds: -1, secure: false, httpOnly: true }] });

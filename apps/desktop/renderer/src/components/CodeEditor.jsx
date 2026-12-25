@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-/** A Monaco editor. `language` is "json", "html", "xml", "javascript" or "plaintext". */
+/** A Monaco editor. `language` is "json", "graphql", "html", "xml", "javascript" or "plaintext". */
 export function CodeEditor({ value, onChange, language, readOnly = false, ariaLabel }) {
   const container = useRef(null);
   const [instance, setInstance] = useState(null);

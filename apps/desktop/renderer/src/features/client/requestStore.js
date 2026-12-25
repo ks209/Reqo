@@ -193,19 +193,22 @@ export function createRequestStore() {
       if (sending) return;
       const sendId = crypto.randomUUID();
       const from = { projectId: tabs.get(key).projectId ?? projectId, requestId, name, sendId };
-      store.patch(key, { sending: true, sendId });
+      store.patch(key, { sending: true, sendId, progress: null });
+      const watching = watchProgress(key, sendId);
       let result;
       try {
         result = await api.requests.send(environmentId, definition, from);
       } catch (cause) {
         result = { url: null, response: null, error: { code: cause.code, message: cause.message } };
+      } finally {
+        watching.stop();
       }
       if (!tabs.has(key)) return;
       const before = tabs.get(key).result?.response;
       const previous = before && result.response ? { status: before.status, body: before.body } : tabs.get(key).previous;
       responses.delete(key);
       responses.set(key, (result.response?.body?.length ?? 0) + (previous?.body?.length ?? 0));
-      store.patch(key, { sending: false, sendId: null, result, previous });
+      store.patch(key, { sending: false, sendId: null, progress: null, result, previous });
       forgetOldResponses(key);
     },
 
@@ -220,6 +223,29 @@ export function createRequestStore() {
       }
     },
   };
+
+  /**
+   * Shows what has arrived of a response that takes a while, such as an event stream: first after a second, then
+   * every 700 ms.
+   */
+  function watchProgress(key, sendId) {
+    let stopped = false;
+    let timer = setTimeout(async function look() {
+      try {
+        const progress = await api.requests.progress(sendId);
+        if (!stopped && tabs.get(key)?.sendId === sendId && progress) store.patch(key, { progress });
+      } catch {
+        // The send ends by itself, and with it this.
+      }
+      if (!stopped) timer = setTimeout(look, 700);
+    }, 1000);
+    return {
+      stop() {
+        stopped = true;
+        clearTimeout(timer);
+      },
+    };
+  }
 
   function forgetOldResponses(latestKey) {
     let total = responses.values().reduce((sum, size) => sum + size, 0);

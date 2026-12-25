@@ -48,8 +48,12 @@ contextBridge.exposeInMainWorld('reqo', {
     delete: operation('requests:delete'),
     send: operation('requests:send'),
     cancel: operation('requests:cancel'),
+    progress: operation('requests:progress'),
     cookies: operation('requests:cookies'),
     clearCookies: operation('requests:clearCookies'),
+  },
+  files: {
+    choose: operation('files:choose'),
   },
   history: {
     list: operation('history:list'),

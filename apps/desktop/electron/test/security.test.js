@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadEncryptionKey } from '../encryption-key.js';
+import { createChosenFiles } from '../chosen-files.js';
 import { isTrustedSender, registerIpc } from '../ipc.js';
 import { ORIGIN, createRendererHandler } from '../renderer-protocol.js';
 
@@ -55,8 +56,8 @@ describe('IPC', () => {
       { environmentId: null, definition: { method: 'GET' }, projectId, requestId: null, name: '', sendId: null },
       { timeoutMs: 40_000 },
     );
-    expect(() => handlers['requests:send'](trusted, null, {}, { projectId: '../x' })).toThrow('Invalid id');
-    expect(() => handlers['requests:send'](trusted, null, {}, { sendId: 'a/b' })).toThrow('Invalid send id');
+    await expect(handlers['requests:send'](trusted, null, {}, { projectId: '../x' })).rejects.toThrow('Invalid id');
+    await expect(handlers['requests:send'](trusted, null, {}, { sendId: 'a/b' })).rejects.toThrow('Invalid send id');
   });
 
   it('waits as long as the request may take, and cancels a send by its id', async () => {
@@ -73,6 +74,27 @@ describe('IPC', () => {
     await handlers['requests:clearCookies'](trusted, '00000000-0000-0000-0000-000000000001');
     expect(backend.request).toHaveBeenLastCalledWith('DELETE', '/api/cookies?environmentId=00000000-0000-0000-0000-000000000001');
     expect(() => handlers['requests:cookies'](trusted, 'x&y=1')).toThrow('Invalid id');
+  });
+
+  it('uploads only files the user picked in the dialog, also after a restart', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'reqo-files-'));
+    const picked = path.join(folder, 'photo.png');
+    const other = path.join(folder, 'secrets.txt');
+    await writeFile(picked, 'png');
+    const remembered = path.join(folder, 'chosen-files.json');
+    const files = createChosenFiles({ file: remembered, showOpenDialog: async () => ({ canceled: false, filePaths: [picked] }) });
+    const upload = (path) => ({ body: { type: 'MULTIPART', fields: [{ name: 'photo', value: path, enabled: true, file: true }] } });
+
+    expect(await files.choose()).toEqual({ path: picked, name: 'photo.png', sizeBytes: 3 });
+    await files.check(upload(picked));
+    await expect(files.check(upload(other))).rejects.toThrow('Choose the file of "photo" again');
+    await createChosenFiles({ file: remembered, showOpenDialog: null }).check(upload(picked));
+
+    const { handlers, backend } = register();
+    await expect(handlers['requests:send'](trusted, null, upload(picked), {})).rejects.toThrow('only in the app');
+    await expect(handlers['requests:create'](trusted, '00000000-0000-0000-0000-000000000001', { definition: upload(picked) })).rejects.toThrow();
+    expect(backend.request).not.toHaveBeenCalled();
+    await rm(folder, { recursive: true });
   });
 
   it('starts and follows workflow runs by id', async () => {

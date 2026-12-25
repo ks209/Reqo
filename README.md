@@ -44,6 +44,11 @@ The app opens on an empty request. Enter a URL and press Ctrl+Enter. No project 
   fetch, Python requests, Java HttpClient or Kotlin OkHttp, with variables kept or filled in.
 - **Compare:** after a request is sent again, the Compare tab of the response shows what changed. In History, pick
   another sent request under Compare with. Ids, times and UUIDs are left out unless you untick that.
+- **Bodies:** JSON, text, forms, multipart with files of up to 50 MB in all, and GraphQL with a query and JSON
+  variables. Only files picked in the app's file dialog can be sent, so a page or an AI assistant cannot send others.
+- **OAuth 2.0** (client credentials or password grant) on the Auth tab: Reqo gets the access token, keeps it until it
+  expires, renews it with the refresh token, and asks again once when the server answers 401.
+- **Event streams** (`text/event-stream`) show as they arrive. Stop, or the time limit, keeps what came.
 - **Open requests** are listed in the sidebar. Closing an unsaved one asks for a project and collection to keep it in.
   Closing the window asks about all unsaved ones in one question. Empty requests are never asked about.
 - **Checks** on the Checks tab run on every response, such as "status equals 200" or "$.id exists". The result shows
