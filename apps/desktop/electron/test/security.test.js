@@ -123,16 +123,28 @@ describe('IPC', () => {
     expect(() => handlers['runs:start'](trusted, workflowId, null, { seed: 1.5 })).toThrow('Invalid seed');
     expect(() => handlers['runs:start'](trusted, workflowId, null, { iterations: 0 })).toThrow('Invalid iterations');
     expect(() => handlers['runs:start'](trusted, workflowId, null, { data: {} })).toThrow('Invalid data');
-    await expect(handlers['runs:report'](trusted, workflowId, 'PDF')).rejects.toThrow('Invalid report format');
+    expect(await handlers['runs:report'](trusted, workflowId, 'PDF')).toMatchObject({ ok: false, error: { message: 'Invalid report format.' } });
     for (const channel of ['runs:get', 'runs:cancel', 'runs:delete', 'history:get', 'history:delete']) {
       expect(() => handlers[channel](trusted, 'a/../b')).toThrow('Invalid id');
     }
   });
 
+  it('imports and exports only through the pickers', async () => {
+    const { handlers, backend } = register();
+    // Without pickers, as for AI assistants, nothing is read or written.
+    expect(await handlers['transfer:importProject'](trusted)).toMatchObject({ ok: false, error: { message: 'Projects can be imported only in the app.' } });
+    expect(await handlers['transfer:importApi'](trusted, 'a/../b')).toMatchObject({ ok: false, error: { message: expect.stringContaining('Invalid id') } });
+    // A backend failure reaches the page as it came, with its fields.
+    backend.request.mockResolvedValueOnce({ ok: false, error: { code: 'NOT_FOUND', message: 'Run not found.', fields: null } });
+    expect(await handlers['runs:report'](trusted, '00000000-0000-0000-0000-000000000002', 'HTML')).toEqual({ ok: false, error: { code: 'NOT_FOUND', message: 'Run not found.', fields: null } });
+    backend.request.mockClear();
+    expect(backend.request).not.toHaveBeenCalled();
+  });
+
   it('saves a run report only where the user picks', async () => {
     const { handlers, backend, saveFile } = register();
-    backend.request.mockResolvedValueOnce({ name: 'Sign-in-20261225-101010.xml', content: '<testsuites/>' });
-    await expect(handlers['runs:report'](trusted, '00000000-0000-0000-0000-000000000002', 'JUNIT')).resolves.toBe(true);
+    backend.request.mockResolvedValueOnce({ ok: true, data: { name: 'Sign-in-20261225-101010.xml', content: '<testsuites/>' } });
+    await expect(handlers['runs:report'](trusted, '00000000-0000-0000-0000-000000000002', 'JUNIT')).resolves.toEqual({ ok: true, data: true });
     expect(backend.request).toHaveBeenCalledWith('GET', '/api/runs/00000000-0000-0000-0000-000000000002/report?format=JUNIT');
     expect(saveFile).toHaveBeenCalledWith(expect.objectContaining({ defaultName: 'Sign-in-20261225-101010.xml', content: '<testsuites/>' }));
   });

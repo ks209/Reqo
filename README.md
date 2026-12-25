@@ -90,6 +90,20 @@ below the selected one and is connected to it. Select a step to change its setti
   enum, const, required, properties, additionalProperties, items, the min and max limits, pattern, allOf, anyOf and
   oneOf; other keywords such as format and $ref are ignored.
 
+## Importing and sharing
+
+- **OpenAPI, Swagger and Postman.** The import icon above Collections reads an OpenAPI 3 or Swagger 2 file (JSON or
+  YAML), a Postman v2.0 or v2.1 collection, or a Postman environment. OpenAPI gives a collection for each tag, `{{baseUrl}}`
+  and the credentials as variables of a new environment, bodies from the examples or made up from the schemas, and a
+  check for the first success status. Postman top-level folders become collections and credentials are inherited as in
+  Postman. Scripts are left out, since Reqo runs none, and files to upload must be chosen again. What was left out is
+  listed after the import.
+- **Projects as files.** On Projects, the folder icon on a row writes the project as plain JSON files, to keep in git
+  or share: `reqo.json`, then one file for each request (in a folder for each collection), environment, workflow and
+  mock server. Passwords, tokens, keys, credential headers and secret variables are written empty unless they are
+  `{{variables}}`. Exporting again to the same folder replaces Reqo's files and removes those of deleted requests, and
+  leaves other files alone. **Open from files** makes a new project from such a folder.
+
 ## History
 
 **History** keeps every request sent from the API client with its response, the latest 500, and every run of the

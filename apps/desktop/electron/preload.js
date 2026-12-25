@@ -88,6 +88,11 @@ contextBridge.exposeInMainWorld('reqo', {
     peek: operation('mocks:peek'),
     clearLog: operation('mocks:clear-log'),
   },
+  transfer: {
+    exportProject: operation('transfer:exportProject'),
+    importProject: operation('transfer:importProject'),
+    importApi: operation('transfer:importApi'),
+  },
   runs: {
     start: operation('runs:start'),
     list: operation('runs:list'),

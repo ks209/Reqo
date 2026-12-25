@@ -110,6 +110,15 @@ describe('API client', () => {
     expect(within(screen.getByRole('list', { name: 'Checks' })).getByText('nothing found')).toBeInTheDocument();
   });
 
+  it('imports an OpenAPI or Postman file into the project and opens its first request', async () => {
+    const bridge = await start(SAVED);
+    await user.click(screen.getByRole('button', { name: 'Import OpenAPI or Postman' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Imported 1 request and an environment from pets.yaml (OpenAPI 3.0.3). Some were left out.');
+    expect(bridge.transfer.importApi).toHaveBeenCalledWith('shop');
+    expect(await within(screen.getByRole('navigation', { name: 'Collections' })).findByRole('region', { name: 'Pet Store' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Request name')).toHaveValue('List pets'));
+  });
+
   it('offers a type list and a schema box for the checks that need them', async () => {
     const bridge = await start();
     await user.click(request().getByRole('tab', { name: 'Checks' }));

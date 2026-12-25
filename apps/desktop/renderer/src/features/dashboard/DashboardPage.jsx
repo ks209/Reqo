@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react';
+import { FolderOpen, Plus, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { BackendNotice } from '@/features/backend/BackendNotice';
@@ -6,12 +6,36 @@ import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog';
 import { ProjectTable } from '@/features/projects/ProjectTable';
 import { useShortcuts } from '@/hooks/useShortcuts';
 import { Page } from '@/layouts/AppShell';
+import { cn } from '@/lib/utils';
+import { api } from '@/services/api';
 
 /** @param projectState the result of useProjects */
 export function DashboardPage({ backendStatus, projectState, onOpenProject }) {
   const ready = backendStatus.state === 'ready';
   const { projects, error, load, create } = projectState;
   const [creating, setCreating] = useState(false);
+  // { text, failed }: what the last import or export did.
+  const [message, setMessage] = useState(null);
+  const transfer = async (action) => {
+    try {
+      const text = await action();
+      if (text) setMessage({ text, failed: false });
+    } catch (cause) {
+      setMessage({ text: Object.values(cause.fields ?? {})[0] ?? cause.message, failed: true });
+    }
+  };
+  const openFromFiles = () =>
+    transfer(async () => {
+      const project = await api.transfer.importProject();
+      if (!project) return null;
+      await load();
+      return `Opened “${project.name}” from its files. Fill in the passwords, tokens and secret variables again: exports leave them out.`;
+    });
+  const exportProject = (project) =>
+    transfer(async () => {
+      const folder = await api.transfer.exportProject(project.id);
+      return folder && `Exported “${project.name}” to ${folder}. Passwords, tokens and secret variables were left out.`;
+    });
   useShortcuts(useMemo(() => ({ n: () => ready && setCreating(true) }), [ready]));
 
   return (
@@ -19,13 +43,26 @@ export function DashboardPage({ backendStatus, projectState, onOpenProject }) {
       <Page
         title="Projects"
         actions={
-          <Button disabled={!ready} title="New project (Ctrl+N)" onClick={() => setCreating(true)}>
-            <Plus /> New project
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" disabled={!ready} title="Open a project folder exported from Reqo" onClick={openFromFiles}>
+              <FolderOpen /> Open from files
+            </Button>
+            <Button disabled={!ready} title="New project (Ctrl+N)" onClick={() => setCreating(true)}>
+              <Plus /> New project
+            </Button>
+          </div>
         }
       >
+        {message && (
+          <div role={message.failed ? 'alert' : 'status'} className={cn('flex items-center gap-2 border-b bg-muted px-6 py-1.5', message.failed && 'text-destructive')}>
+            <p className="min-w-0 flex-1 select-text">{message.text}</p>
+            <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setMessage(null)}>
+              <X />
+            </Button>
+          </div>
+        )}
         {ready ? (
-          <ProjectList projects={projects} error={error} onRetry={load} onOpen={onOpenProject} />
+          <ProjectList projects={projects} error={error} onRetry={load} onOpen={onOpenProject} onExport={exportProject} />
         ) : (
           <BackendNotice status={backendStatus} />
         )}
@@ -36,7 +73,7 @@ export function DashboardPage({ backendStatus, projectState, onOpenProject }) {
   );
 }
 
-function ProjectList({ projects, error, onRetry, onOpen }) {
+function ProjectList({ projects, error, onRetry, onOpen, onExport }) {
   if (error) {
     return (
       <div role="alert" className="space-y-3 px-6 py-10">
@@ -56,5 +93,5 @@ function ProjectList({ projects, error, onRetry, onOpen }) {
       </div>
     );
   }
-  return <ProjectTable projects={projects} onOpen={onOpen} />;
+  return <ProjectTable projects={projects} onOpen={onOpen} onExport={onExport} />;
 }

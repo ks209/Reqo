@@ -1,4 +1,4 @@
-import { ChevronRight, FolderPlus } from 'lucide-react';
+import { ChevronRight, FolderPlus, Import } from 'lucide-react';
 import { useState } from 'react';
 import { RowMenu } from '@/components/RowMenu';
 import { Button } from '@/components/ui/button';
@@ -28,9 +28,14 @@ export function CollectionTree({
         <>
           <div className="flex h-8 shrink-0 items-center justify-between pr-1 pl-3 text-muted-foreground">
             <h2 className="text-xs font-medium">Collections</h2>
-            <Button variant="ghost" size="icon-sm" title="New collection" aria-label="New collection" onClick={actions.newCollection}>
-              <FolderPlus />
-            </Button>
+            <span className="flex">
+              <Button variant="ghost" size="icon-sm" title="Import an OpenAPI, Swagger or Postman file" aria-label="Import OpenAPI or Postman" onClick={actions.importApi}>
+                <Import />
+              </Button>
+              <Button variant="ghost" size="icon-sm" title="New collection" aria-label="New collection" onClick={actions.newCollection}>
+                <FolderPlus />
+              </Button>
+            </span>
           </div>
           <div className="min-h-0 flex-1 overflow-auto pb-2">
             {data.collections.length === 0 && (

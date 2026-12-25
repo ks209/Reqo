@@ -8,6 +8,7 @@ const { loadEncryptionKey } = require('./encryption-key');
 const { createFastStart } = require('./fast-start');
 const { createChosenFiles } = require('./chosen-files');
 const { createHandlers, registerIpc } = require('./ipc');
+const { createTransfer } = require('./project-folder');
 const { SCHEME, ORIGIN, createRendererHandler } = require('./renderer-protocol');
 
 // Development overrides are ignored in an installed app.
@@ -45,6 +46,9 @@ async function saveFile({ title, defaultName, filters, content }) {
   await writeFile(filePath, content, 'utf8');
   return true;
 }
+const transfer = createTransfer({
+  showOpenDialog: (options) => (mainWindow ? dialog.showOpenDialog(mainWindow, options) : dialog.showOpenDialog(options)),
+});
 const chosenFiles = createChosenFiles({
   file: () => path.join(app.getPath('userData'), 'chosen-files.json'),
   showOpenDialog: (options) => (mainWindow ? dialog.showOpenDialog(mainWindow, options) : dialog.showOpenDialog(options)),
@@ -107,7 +111,7 @@ function launch() {
     }
   });
   agent = createAgent();
-  registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin: rendererOrigin, saveFile, agent, files: chosenFiles });
+  registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin: rendererOrigin, saveFile, agent, files: chosenFiles, transfer });
 
   createWindow();
   backend.start();

@@ -14,10 +14,11 @@ const SEND_GRACE_MS = 10_000;
  * @param saveFile      asks where to save a file and writes it there: ({ title, defaultName, filters, content }) => saved
  * @param agent         AI assistants' access: { state(), setEnabled(enabled) }
  * @param files         the files the user picked to upload: { choose(), check(definition) } (see chosen-files.js)
+ * @param transfer      the folder and file pickers for importing and exporting (see project-folder.js)
  */
-function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile, agent, files }) {
+function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile, agent, files, transfer }) {
   const handlers = {
-    ...createHandlers(backend, nativeTheme, saveFile, files),
+    ...createHandlers(backend, nativeTheme, saveFile, files, transfer),
     'agent:state': () => agent.state(),
     'agent:set-enabled': (enabled) => agent.setEnabled(enabled === true),
   };
@@ -41,8 +42,43 @@ const NO_FILES = {
   },
 };
 
+/** Without folder and file pickers, nothing is imported or exported. */
+const NO_TRANSFER = {
+  exportProject: async () => {
+    throw new Error('Projects can be exported only in the app.');
+  },
+  importProject: async () => {
+    throw new Error('Projects can be imported only in the app.');
+  },
+  readApiFile: async () => {
+    throw new Error('Files can be imported only in the app.');
+  },
+};
+
+/**
+ * A channel the main process answers itself, such as one with a dialog. The page reads every answer as
+ * { ok, data } or { ok, error }, as backend calls give, so this wraps the value, and turns a failure into an error the
+ * page can show without Electron's prefix.
+ */
+function local(handler) {
+  return async (...args) => {
+    try {
+      return { ok: true, data: (await handler(...args)) ?? null };
+    } catch (error) {
+      return error.result ?? { ok: false, error: { code: 'FAILED', message: error.message, fields: null } };
+    }
+  };
+}
+
+/** The data of a backend answer, or a throw that carries the failure. */
+async function dataOf(pending) {
+  const result = await pending;
+  if (!result.ok) throw Object.assign(new Error(result.error.message), { result });
+  return result.data;
+}
+
 /** One fixed backend call per channel. Ids are checked because they become part of a path. */
-function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES) {
+function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES, transfer = NO_TRANSFER) {
   const inProject = (projectId, resource) => `/api/projects/${id(projectId)}/${resource}`;
   return {
     'backend:status': () => backend.status,
@@ -96,7 +132,7 @@ function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES) {
     // What has arrived of a response that is still coming in, such as an event stream. Null when nothing has.
     'requests:progress': (id) => backend.request('GET', `/api/requests/send/${sendId(id)}/progress`),
     // Opens a dialog, so only a file the user picks can be sent. Gives { path, name, sizeBytes } or null.
-    'files:choose': () => files.choose(),
+    'files:choose': local(() => files.choose()),
     'requests:cookies': (environmentId) =>
       backend.request('GET', environmentId == null ? '/api/cookies' : `/api/cookies?environmentId=${id(environmentId)}`),
     'requests:clearCookies': (environmentId) =>
@@ -152,16 +188,16 @@ function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES) {
     'runs:delete': (runId) => backend.request('DELETE', `/api/runs/${id(runId)}`),
     'runs:clear': (projectId) => backend.request('DELETE', inProject(projectId, 'runs')),
     // Saves a run that has ended as JUnit XML or an HTML page, where the user picks. Gives whether it was saved.
-    'runs:report': async (runId, format) => {
+    'runs:report': local(async (runId, format) => {
       if (format !== 'JUNIT' && format !== 'HTML') throw new Error('Invalid report format.');
-      const report = await backend.request('GET', `/api/runs/${id(runId)}/report?format=${format}`);
+      const report = await dataOf(backend.request('GET', `/api/runs/${id(runId)}/report?format=${format}`));
       return saveFile({
         title: 'Save a report',
         defaultName: report.name,
         filters: format === 'JUNIT' ? [{ name: 'JUnit XML', extensions: ['xml'] }] : [{ name: 'Web page', extensions: ['html'] }],
         content: report.content,
       });
-    },
+    }),
 
     'capture:state': (after) => backend.request('GET', `/api/capture?after=${count(after)}`),
     'capture:change': (wanted) =>
@@ -174,14 +210,37 @@ function createHandlers(backend, nativeTheme, saveFile, files = NO_FILES) {
     'capture:call': (callId) => backend.request('GET', `/api/capture/calls/${count(callId)}`),
     'capture:clear': () => backend.request('DELETE', '/api/capture/calls'),
     'capture:calls': (callIds) => backend.request('GET', `/api/capture/calls?ids=${counts(callIds).join(',')}`),
+    // The user picks the folder or file in a dialog each time, so the page names no path.
+    // Gives the folder written to, or null when the user cancelled.
+    'transfer:exportProject': local(async (projectId) => {
+      const { files: projectFiles } = await dataOf(backend.request('GET', inProject(projectId, 'files')));
+      const about = JSON.parse(projectFiles.find(({ path }) => path === 'reqo.json')?.content ?? '{}');
+      return transfer.exportProject(projectFiles, about.name);
+    }),
+    // Gives the new project, or null.
+    'transfer:importProject': local(async () => {
+      const projectFiles = await transfer.importProject();
+      if (!projectFiles) return null;
+      return dataOf(backend.request('POST', '/api/projects/import', { files: projectFiles }, { timeoutMs: 120_000 }));
+    }),
+    // An OpenAPI, Swagger or Postman file, added to the project. Gives what was imported, or null.
+    'transfer:importApi': local(async (projectId) => {
+      const path = inProject(projectId, 'import');
+      const file = await transfer.readApiFile();
+      if (!file) return null;
+      const result = await dataOf(backend.request('POST', path, { text: file.text }, { timeoutMs: 120_000 }));
+      return { ...result, fileName: file.name };
+    }),
+
     // The user picks the file in a dialog, so the page cannot name one. Gives whether it was saved.
-    'capture:export': (content) =>
+    'capture:export': local((content) =>
       saveFile({
         title: 'Export calls',
         defaultName: `reqo-calls-${new Date().toISOString().slice(0, 10)}.har`,
         filters: [{ name: 'HTTP Archive', extensions: ['har'] }],
         content: text(content),
       }),
+    ),
   };
 }
 

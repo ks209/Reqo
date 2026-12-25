@@ -160,6 +160,22 @@ export function installWorkspaceBridge({
         return ok(null);
       }),
     },
+    transfer: {
+      // Adds one request in a new collection, like a small OpenAPI file.
+      importApi: vi.fn(async () => {
+        const collection = { id: newId(), name: 'Pet Store' };
+        state.collections = [...state.collections, collection];
+        const request = { id: newId(), collectionId: collection.id, name: 'List pets', definition: { ...DEFAULT_DEFINITION, url: '{{baseUrl}}/pets' } };
+        state.requests = [...state.requests, request];
+        return ok({ kind: 'OpenAPI 3.0.3', requests: 1, collectionIds: [collection.id], firstRequestId: request.id, environmentIds: ['env'], warnings: ['Some were left out.'], fileName: 'pets.yaml' });
+      }),
+      importProject: vi.fn(async () => {
+        const project = { ...SHOP, id: newId(), name: 'Shop 2' };
+        state.projects = [project, ...state.projects];
+        return ok(project);
+      }),
+      exportProject: vi.fn(async () => ok('C:\\work\\shop')),
+    },
     runs: {
       start: vi.fn(async (workflowId, environmentId) => {
         const workflow = state.workflows.find(({ id }) => id === workflowId);

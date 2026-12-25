@@ -55,6 +55,7 @@ export function ClientPage({
   const [dialog, setDialog] = useState(null); // 'environments', 'curl', 'project', 'suggestions' or an element
   const [saving, setSaving] = useState(null); // { keys, closing, quitting }
   const [notice, setNotice] = useState(null);
+  const [imported, setImported] = useState(null);
   const urlRef = useRef(null);
   const mayQuit = useRef(false);
   const sidebarLayout = useDefaultLayout({ id: 'reqo.sidebar', storage: localStorage });
@@ -167,6 +168,14 @@ export function ClientPage({
 
   const closeDialog = () => setDialog(null);
   const treeActions = {
+    importApi: () =>
+      attempt(async () => {
+        const result = await api.transfer.importApi(project.id);
+        if (!result) return;
+        await load();
+        if (result.firstRequestId) await store.open(result.firstRequestId, project.id);
+        setImported(describeImport(result));
+      }),
     openRequest: (id) => attempt(() => store.open(id, project.id)),
     newCollection: () =>
       setDialog(
@@ -258,6 +267,7 @@ export function ClientPage({
             <div className="flex h-full flex-col overflow-hidden rounded-xl border bg-background">
               {backendStatus.state === 'failed' && <BackendNotice status={backendStatus} />}
               {notice && <Banner role="alert" className="text-destructive" text={notice} onClose={() => setNotice(null)} />}
+              {imported && <Banner role="status" text={imported} onClose={() => setImported(null)} />}
               {tab && (
                 <RequestView
                   key={tab.key}
@@ -479,6 +489,14 @@ function ResizeHandle({ className }) {
       className={cn('outline-none hover:bg-ring/60 focus-visible:bg-ring data-[separator=active]:bg-ring', className)}
     />
   );
+}
+
+/** What an import added, and what it left out. */
+export function describeImport({ requests, environmentIds, fileName, kind, warnings }) {
+  const parts = [];
+  if (requests) parts.push(`${requests} request${requests === 1 ? '' : 's'}`);
+  if (environmentIds.length) parts.push(`${environmentIds.length === 1 ? 'an environment' : `${environmentIds.length} environments`}`);
+  return [`Imported ${parts.join(' and ')} from ${fileName} (${kind}).`, ...warnings].join(' ');
 }
 
 function Banner({ role, className, text, onClose }) {

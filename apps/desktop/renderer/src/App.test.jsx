@@ -113,6 +113,30 @@ describe('App', () => {
     expect(bridge.backend.restart).toHaveBeenCalledOnce();
   });
 
+  it('exports a project as files, and opens one from files', async () => {
+    const bridge = installBridge({ projects: [project('Checkout')] });
+    bridge.transfer = window.reqo.transfer = {
+      exportProject: vi.fn(async () => ({ ok: true, data: 'C:\\work\\checkout' })),
+      importProject: vi.fn(async () => ({ ok: true, data: project('Checkout 2') })),
+    };
+    render(<App />);
+    await openProjects();
+    await user.click(await screen.findByRole('button', { name: 'Export as files' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Exported “Checkout” to C:\\work\\checkout. Passwords, tokens and secret variables were left out.');
+    expect(bridge.transfer.exportProject).toHaveBeenCalledWith('Checkout');
+    // Exporting does not open the project.
+    expect(screen.getByRole('heading', { name: 'Projects' })).toBeInTheDocument();
+
+    bridge.projects.list.mockResolvedValue({ ok: true, data: [project('Checkout 2'), project('Checkout')] });
+    await user.click(screen.getByRole('button', { name: 'Open from files' }));
+    expect(await screen.findByRole('cell', { name: 'Checkout 2' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Opened “Checkout 2” from its files.');
+
+    bridge.transfer.importProject.mockResolvedValue({ ok: false, error: { message: 'Choose a folder exported from Reqo. It has a reqo.json file.' } });
+    await user.click(screen.getByRole('button', { name: 'Open from files' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('It has a reqo.json file.');
+  });
+
   it('supports keyboard navigation between sections', async () => {
     installBridge();
     render(<App />);
