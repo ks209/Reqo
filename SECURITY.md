@@ -1,6 +1,7 @@
 # Security
 
-Reqo runs on your computer only. It has no server, no account and no telemetry. This page collects what protects it,
+Reqo runs on your computer only. It has no server, no account and no telemetry. The installed app asks GitHub once
+at each start whether a newer release is out, which Settings turns off; nothing about you or your projects is sent. This page collects what protects it,
 what it cannot protect against, and how to report a problem. The details are in [docs/architecture.md](docs/architecture.md).
 
 ## Reporting a problem
@@ -22,6 +23,7 @@ Please wait for a fix before you publish it.
 | AI assistants | Off until allowed in Settings. The MCP server reaches a separate bridge on `127.0.0.1` with its own token, and only a fixed list of operations. Assistants set variables but never read them, and stored credentials only go to the address they were saved with. |
 | Mock servers | Listen on `127.0.0.1` only, and refuse other `Host` names, which stops DNS rebinding. CORS only when a mock allows web pages. |
 | Phone inspector | Off at every start. Always TLS. Pairing proves both sides with an HMAC over a shared secret that is never sent, bound to the computer's certificate, so a computer in the middle cannot pass. Captured calls stay in memory and are never logged. |
+| Updates | Only a link to the release page on GitHub. Reqo downloads and installs nothing itself. |
 | Exports | Project folders and HAR files leave secret values out. A HAR file without credentials also cleans addresses and bodies of values named like credentials. |
 
 ## What it cannot protect against

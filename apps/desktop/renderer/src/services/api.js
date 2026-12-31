@@ -38,5 +38,11 @@ export const api = {
     state: () => window.reqo.agent.state(),
     setEnabled: (enabled) => window.reqo.agent.setEnabled(enabled),
   },
+  updates: {
+    state: () => window.reqo.updates.state(),
+    setEnabled: (enabled) => window.reqo.updates.setEnabled(enabled),
+    open: () => window.reqo.updates.open(),
+    onFound: (callback) => window.reqo.updates?.onFound(callback) ?? (() => {}),
+  },
   capture: wrap('capture', ['state', 'change', 'resetPairing', 'connectUsb', 'rules', 'setRules', 'replay', 'frames', 'useCode', 'connectAddress', 'connectPhone', 'disconnectPhone', 'call', 'clear', 'calls', 'export']),
 };

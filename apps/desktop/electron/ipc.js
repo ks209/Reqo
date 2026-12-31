@@ -16,12 +16,16 @@ const SEND_GRACE_MS = 10_000;
  * @param files         the files the user picked to upload: { choose(), check(definition) } (see chosen-files.js)
  * @param transfer      the folder and file pickers for importing and exporting (see project-folder.js)
  * @param usb           sets up phones on USB with adb: { connect({ port, pairingLink }) } (see adb.js)
+ * @param updates       looks for newer releases: { state(), setEnabled(enabled), open() } (see updates.js)
  */
-function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile, agent, files, transfer, usb }) {
+function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile, agent, files, transfer, usb, updates = NO_UPDATES }) {
   const handlers = {
     ...createHandlers(backend, nativeTheme, saveFile, files, transfer, usb),
     'agent:state': () => agent.state(),
     'agent:set-enabled': (enabled) => agent.setEnabled(enabled === true),
+    'updates:state': () => updates.state(),
+    'updates:set-enabled': (enabled) => updates.setEnabled(enabled === true),
+    'updates:open': () => updates.open(),
   };
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args) => {
@@ -53,6 +57,15 @@ const NO_TRANSFER = {
   },
   readApiFile: async () => {
     throw new Error('Files can be imported only in the app.');
+  },
+};
+
+/** Without a release to look for, as in tests. */
+const NO_UPDATES = {
+  state: () => ({ enabled: false, packaged: false, current: null, latest: null }),
+  setEnabled: async () => NO_UPDATES.state(),
+  open: async () => {
+    throw new Error('No newer version was found.');
   },
 };
 

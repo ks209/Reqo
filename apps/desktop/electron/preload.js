@@ -22,6 +22,17 @@ contextBridge.exposeInMainWorld('reqo', {
     state: operation('agent:state'),
     setEnabled: operation('agent:set-enabled'),
   },
+  // Whether a newer Reqo is out, from GitHub's releases. open() shows the release page in the browser.
+  updates: {
+    state: operation('updates:state'),
+    setEnabled: operation('updates:set-enabled'),
+    open: operation('updates:open'),
+    onFound: (callback) => {
+      const listener = (_event, latest) => callback(latest);
+      ipcRenderer.on('updates:found', listener);
+      return () => ipcRenderer.removeListener('updates:found', listener);
+    },
+  },
   // Something else changed the projects, such as an assistant, so what is shown should be read again.
   workspace: {
     onChange: (callback) => {

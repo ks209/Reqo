@@ -1,5 +1,6 @@
 import { Bot } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { UpdateLink } from '@/features/updates/UpdateSettings';
 import { cn } from '@/lib/utils';
 import { AGENT_CHANGED, describeOperation } from '@/services/agent';
 import { useWorkspaceChanges } from '@/services/workspaceChanges';
@@ -23,6 +24,7 @@ export function StatusBar({ status }) {
       <span className="flex min-w-0 items-center gap-4">
         <AgentStatus />
         <span className="hidden sm:inline">Ctrl+P to go anywhere</span>
+        <UpdateLink />
         {status.version && <span className="tabular-nums">v{status.version}</span>}
       </span>
     </footer>

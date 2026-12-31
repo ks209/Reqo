@@ -276,6 +276,15 @@ export function installWorkspaceBridge({
         return { ...state.agent };
       }),
     },
+    updates: {
+      state: vi.fn(async () => ({ ...state.updates })),
+      setEnabled: vi.fn(async (enabled) => {
+        state.updates.enabled = enabled;
+        return { ...state.updates };
+      }),
+      open: vi.fn(async () => undefined),
+      onFound: () => () => {},
+    },
     workspace: {
       onChange: (callback) => {
         state.workspaceListeners.add(callback);
@@ -284,6 +293,7 @@ export function installWorkspaceBridge({
     },
   };
   state.agent = { enabled: false, serverPath: 'C:\\Reqo\\mcp\\server.mjs', connectionFile: 'agent.json' };
+  state.updates = { enabled: true, packaged: true, current: '0.1.0', latest: null };
   state.workspaceListeners = new Set();
   /** As an assistant would: the page hears that something changed. */
   state.changedByAssistant = (operation) => state.workspaceListeners.forEach((listener) => listener(operation));

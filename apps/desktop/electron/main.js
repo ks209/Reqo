@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const { writeFile } = require('node:fs/promises');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, protocol, safeStorage, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, protocol, safeStorage, session, shell } = require('electron');
 const { createAgentBridge } = require('./agent-bridge');
 const { BackendManager, JVM_OPTIONS } = require('./backend-manager');
 const { loadEncryptionKey } = require('./encryption-key');
@@ -10,6 +10,7 @@ const { createChosenFiles } = require('./chosen-files');
 const { createHandlers, registerIpc } = require('./ipc');
 const { createTransfer } = require('./project-folder');
 const { connectOverUsb } = require('./adb');
+const { createUpdates } = require('./updates');
 const { SCHEME, ORIGIN, createRendererHandler } = require('./renderer-protocol');
 
 // Development overrides are ignored in an installed app.
@@ -112,7 +113,18 @@ function launch() {
     }
   });
   agent = createAgent();
-  registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin: rendererOrigin, saveFile, agent, files: chosenFiles, transfer, usb: { connect: (state) => connectOverUsb(state) } });
+  const updates = createUpdates({
+    file: path.join(app.getPath('userData'), 'update-settings.json'),
+    currentVersion: app.getVersion(),
+    packaged: app.isPackaged,
+    openExternal: (url) => shell.openExternal(url),
+    onFound: (latest) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('updates:found', latest);
+    },
+  });
+  registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin: rendererOrigin, saveFile, agent, files: chosenFiles, transfer, usb: { connect: (state) => connectOverUsb(state) }, updates });
+  // Once the app has settled, so the start stays as fast.
+  setTimeout(() => updates.check(), 15_000).unref();
 
   createWindow();
   backend.start();

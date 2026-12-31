@@ -1,4 +1,5 @@
 import { Page } from '@/layouts/AppShell';
+import { UpdateSettings } from '@/features/updates/UpdateSettings';
 import { AgentSettings } from './AgentSettings';
 
 const THEMES = [
@@ -45,6 +46,7 @@ export function SettingsPage({ theme, onThemeChange }) {
           </div>
         </fieldset>
         <AgentSettings />
+        <UpdateSettings />
         <section>
           <h2 className="mb-2 font-medium">Keyboard shortcuts</h2>
           <dl className="space-y-1.5">
