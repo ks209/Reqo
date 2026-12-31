@@ -63,7 +63,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y gnome-keyring xvfb dbus-x11
           xvfb-run -a dbus-run-session -- bash -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets && npm run smoke'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Reqo-${{ matrix.name }}
           if-no-files-found: error
@@ -73,7 +73,7 @@ jobs:
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
       # The backend alone, for running workflows in CI: java -jar reqo-backend.jar run <folder>.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: runner.os == 'Linux'
         with:
           name: Reqo-backend
