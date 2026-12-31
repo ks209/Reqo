@@ -24,18 +24,21 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: matrix.suite == 'backend' || matrix.suite == 'inspector'
         with:
           distribution: temurin
           java-version: 21
           cache: maven
       - run: npm ci
+      - name: Add the loopback addresses that the inspector's tests use
+        if: runner.os == 'macOS' && matrix.suite == 'inspector'
+        run: for n in 2 3 4; do sudo ifconfig lo0 alias 127.0.0.$n up; done
       - run: npm run test:${{ matrix.suite }}
 
   e2e:
@@ -43,12 +46,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
