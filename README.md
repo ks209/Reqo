@@ -2,48 +2,39 @@
 
 # Reqo
 
+[![CI](https://github.com/ks209/Reqo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ks209/Reqo/actions/workflows/ci.yml)
+
 A local-first desktop app for building, testing and simulating API workflows.
 
-**Status:** Milestones 1 (desktop foundation), 2 (API client), 3 (workflow builder and network inspector), 4 (running
-workflows, and history), 5 (mock servers) and 7 (UI playground) are built. What
-comes next is in [the plan](docs/plan.md). You can test a request at once or from a cURL command, organise requests in the
-collections of a project, define environments with variables and secrets, send requests and inspect the responses, run
-workflows, run mock servers that keep state, look back at what was sent and run, and preview a UI built on a response.
+Everything stays on your computer: there is no account and no server of ours.
 
-## Requirements
+- **[API client](#using-the-api-client):** send requests, paste cURL, use environments with secrets, and check responses.
+- **[Workflows](#building-workflows):** chain requests, take values out of responses, branch, and check the result.
+- **[Mock servers](#mock-servers):** stand-ins for APIs, which keep state and switch between scenarios.
+- **[Inspector](#inspecting-an-android-app):** watch the HTTPS calls of your own Android app live.
+- **[UI playground](#ui-playground):** preview a React component on real or mocked data.
+- **[History](#history):** every request sent and every workflow run, to look at or repeat.
+- **[Claude](#using-reqo-from-claude):** let Claude build and run all this for you, without seeing your secrets.
 
-- **Java 21 JDK.** The scripts look in `REQO_JAVA_HOME`, `JAVA_HOME` and the usual install folders, and also
-  accept the JDK bundled with IntelliJ IDEA. A different default Java on your PATH does not matter.
-- **Node.js.** Node 24 or newer is recommended. With an older version, use `npm run setup` rather than
-  `npm install`: it installs with the Node version pinned in `package.json`, which the other scripts then use.
-- Maven is not required. The wrapper in `apps/backend` supplies it.
+What comes next is in [the plan](docs/plan.md).
 
-## Commands
+## Installing
 
-Run these from the repository root.
+There is no public release yet. The installers are kept with each run of the
+[Installers workflow](https://github.com/ks209/Reqo/actions/workflows/installers.yml): open the latest one that passed and
+download yours under **Artifacts**. That needs a GitHub account. You can also [build it yourself](#building-the-installers).
 
-| Command | What it does |
+| System | File |
 |---|---|
-| `npm run setup` | Installs npm dependencies. |
-| `npm run build` | Builds the backend JAR and the renderer. |
-| `npm start` | Runs the app from those builds. |
-| `npm run dev` | Runs the app with hot reload for the renderer. Needs the JAR: run `npm run build:backend` first, and again after changing Java code. |
-| `npm test` | Runs the backend, Electron, React, MCP server and inspector tests. |
-| `npm run mcp` | Runs the MCP server, as Claude would. Reqo must be open, with AI assistants allowed in Settings. |
-| `npm run build:inspector` | Builds the Android library and puts it in your local Maven repository, to try changes before a release. |
-| `npm run inspector:sample -- "<pairing code>"` | Runs a sample app, to try the inspector without a phone. |
-| `npm run dist` | Builds the installer for the system it runs on, in `apps/desktop/release`. |
-| `npm run smoke` | Starts the packaged app once, with a throwaway data folder, and checks that it works. |
-| `npm run test:e2e` | Builds everything, then drives the real app. Windows open while it runs. |
+| Windows (x64) | `.exe` installer |
+| macOS (Apple silicon or Intel) | `.dmg` |
+| Linux (x64) | `.AppImage` or `.deb` |
 
-## Installers
+Reqo brings its own Java, so nothing else is needed. The installers are not signed yet:
 
-An installed Reqo brings its own Java. Each installer is built on its own system, because of that Java. The **Installers**
-workflow on GitHub builds all of them (Windows x64, macOS for Apple silicon and Intel, Linux AppImage and deb), starts each
-app once and keeps the files with the run. Start it from the Actions tab; version tags start it too.
-
-They are not signed yet, so Windows SmartScreen and macOS warn before the first start. On Linux, Reqo needs an unlocked
-keyring, such as GNOME Keyring or KWallet, to protect credentials. Connecting Claude still needs Node.js.
+- **Windows:** if SmartScreen stops it, choose **More info**, then **Run anyway**.
+- **macOS:** if it is blocked, allow it in **System Settings, Privacy & Security**.
+- **Linux:** Reqo protects credentials with the desktop's keyring, such as GNOME Keyring or KWallet, which must be unlocked.
 
 ## Using the API client
 
@@ -56,7 +47,8 @@ The app opens on an empty request. Enter a URL and press Ctrl+Enter. No project 
 - **Checks** on the Checks tab run on every response, such as "status equals 200" or "$.id exists". The result shows
   beside the status. A workflow step that sends the request fails when one of its checks fails.
 - **Options** (the slider icon) turn on following redirects, up to 10, and set a time limit of 1 to 300 seconds. On a
-  redirect to another host, credentials are left out, also in headers with names such as `X-Api-Key`. While a request waits, Esc or the Cancel button stops it.
+  redirect to another host, credentials are left out, also in headers with names such as `X-Api-Key`. While a request
+  waits, Esc or the Cancel button stops it.
 - **Environments** belong to a project and hold variables such as `baseUrl`. Mark tokens and passwords as secret.
   Write `{{baseUrl}}` anywhere in the URL, parameters, headers, credentials or body, or copy it with the button next to
   the variable.
@@ -138,7 +130,54 @@ Not supported yet: file uploads, compressed responses that you request with `Acc
 the HTTP client controls, such as `Host`. Responses are cut off at 5 MB, and only the
 latest 30 stay in memory. Requests that are not saved are gone once the app closes.
 
-## Running only the backend
+## Where data lives
+
+Reqo keeps its data in `%APPDATA%\Reqo` on Windows, `~/Library/Application Support/Reqo` on macOS and `~/.config/Reqo` on
+Linux. In it, `data` holds `reqo.db` and `logs/backend.log`. Uninstalling leaves it there.
+Beside it, `credentials.key` unlocks saved secrets. It works only for the user who created it, so a copy of
+the folder on another computer opens without the secrets.
+Set `REQO_USER_DATA_DIR` to use another folder during development.
+
+## Development
+
+### Requirements
+
+- **Java 21 JDK.** The scripts look in `REQO_JAVA_HOME`, `JAVA_HOME` and the usual install folders, and also
+  accept the JDK bundled with IntelliJ IDEA. A different default Java on your PATH does not matter.
+- **Node.js.** Node 24 or newer is recommended. With an older version, use `npm run setup` rather than
+  `npm install`: it installs with the Node version pinned in `package.json`, which the other scripts then use.
+- Maven is not required. The wrapper in `apps/backend` supplies it.
+
+### Commands
+
+Run these from the repository root.
+
+| Command | What it does |
+|---|---|
+| `npm run setup` | Installs npm dependencies. |
+| `npm run build` | Builds the backend JAR and the renderer. |
+| `npm start` | Runs the app from those builds. |
+| `npm run dev` | Runs the app with hot reload for the renderer. Needs the JAR: run `npm run build:backend` first, and again after changing Java code. |
+| `npm test` | Runs the backend, Electron, React, MCP server and inspector tests. |
+| `npm run mcp` | Runs the MCP server, as Claude would. Reqo must be open, with AI assistants allowed in Settings. |
+| `npm run build:inspector` | Builds the Android library and puts it in your local Maven repository, to try changes before a release. |
+| `npm run inspector:sample -- "<pairing code>"` | Runs a sample app, to try the inspector without a phone. |
+| `npm run dist` | Builds the installer for the system it runs on, in `apps/desktop/release`. |
+| `npm run smoke` | Starts the packaged app once, with a throwaway data folder, and checks that it works. |
+| `npm run test:e2e` | Builds everything, then drives the real app. Windows open while it runs. |
+
+### Building the installers
+
+`npm run dist` builds the installer for the system it runs on, with a Java runtime made for that system, and
+`npm run smoke` then starts the packaged app once. The Installers workflow does both on every system. It runs for version
+tags and changes to the packaging, and by hand from the Actions tab.
+
+### Tests
+
+`npm test` runs every suite except the end-to-end tests. GitHub runs the suites on Windows, macOS and Linux for each push,
+and the end-to-end tests on Windows.
+
+### Running only the backend
 
 To run `ReqoApplication` from an IDE, set these environment variables in its run configuration. The backend
 refuses to start without them.
@@ -150,14 +189,7 @@ refuses to start without them.
 | `REQO_ENCRYPTION_KEY` | 32 random bytes in Base64. Keep the same value to keep reading saved secrets. |
 | `SERVER_PORT` | Optional, such as `8080`. Otherwise the port is random and appears in the log. |
 
-## Where data lives
-
-On Windows, `%APPDATA%\Reqo\data` holds `reqo.db` and `logs\backend.log`.
-Beside it, `credentials.key` unlocks saved secrets. It works only for the Windows user who created it, so a copy of
-the folder on another computer opens without the secrets.
-Set `REQO_USER_DATA_DIR` to use another folder during development.
-
-## Layout
+### Layout
 
 | Path | Contents |
 |---|---|
