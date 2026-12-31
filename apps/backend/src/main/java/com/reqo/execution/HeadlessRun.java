@@ -225,15 +225,15 @@ public final class HeadlessRun {
         SpringApplication application = new SpringApplication(ReqoApplication.class);
         application.setWebApplicationType(WebApplicationType.NONE);
         application.setLogStartupInfo(false);
-        application.setDefaultProperties(Map.of(
-                "reqo.data-dir", dataDir.toString(),
-                "reqo.auth-token", HexFormat.of().formatHex(token),
-                "reqo.encryption-key", Base64.getEncoder().encodeToString(key),
-                "reqo.desktop-managed", "false",
+        // Given as arguments, so an application.properties in the folder it runs from cannot change them.
+        return application.run(
+                "--reqo.data-dir=" + dataDir,
+                "--reqo.auth-token=" + HexFormat.of().formatHex(token),
+                "--reqo.encryption-key=" + Base64.getEncoder().encodeToString(key),
+                "--reqo.desktop-managed=false",
                 // The log goes to the data folder only, so the output shows the results alone.
-                "logging.level.root", "WARN",
-                "logging.threshold.console", "OFF"));
-        return application.run();
+                "--logging.level.root=WARN",
+                "--logging.threshold.console=OFF");
     }
 
     private static int execute(ConfigurableApplicationContext context, Options options, ProjectFiles files, String data,
