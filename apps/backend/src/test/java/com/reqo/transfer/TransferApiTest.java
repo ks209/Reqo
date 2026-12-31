@@ -53,7 +53,10 @@ class TransferApiTest extends ApiTest {
         assertThat(files.get(2).get("content")).contains("\n  \"name\" : \"Sign in\"").endsWith("}\n");
 
         String imported = call(POST, "/api/projects/import", body).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.name").value("Test project 2")).andReturn().getResponse().getContentAsString();
+                .andExpect(jsonPath("$.name").value("Test project 2"))
+                // The project of the same name lends its secret values, which the files leave out.
+                .andExpect(jsonPath("$.secretsKept").value(1)).andExpect(jsonPath("$.keptFrom").value("Test project"))
+                .andReturn().getResponse().getContentAsString();
         String copy = JsonPath.read(imported, "$.id");
         String requests = call(GET, "/api/projects/" + copy + "/requests").andExpect(jsonPath("$", hasSize(2)))
                 .andReturn().getResponse().getContentAsString();
@@ -69,6 +72,16 @@ class TransferApiTest extends ApiTest {
                 .andExpect(jsonPath("$.problems", hasSize(0)));
         call(GET, "/api/projects/" + copy + "/environments")
                 .andExpect(jsonPath("$[0].variables[1].secret").value(true))
+                .andExpect(jsonPath("$[0].variables[1].value").value("abc"));
+
+        // Without a project of that name, secrets stay empty.
+        // In the JSON of the files, the content of reqo.json is a string, with its quotes escaped.
+        String renamed = body.replace("\\\"name\\\" : \\\"Test project\\\"", "\\\"name\\\" : \\\"Elsewhere\\\"");
+        assertThat(renamed).isNotEqualTo(body);
+        String other = call(POST, "/api/projects/import", renamed).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("Elsewhere")).andExpect(jsonPath("$.secretsKept").value(0))
+                .andReturn().getResponse().getContentAsString();
+        call(GET, "/api/projects/" + JsonPath.read(other, "$.id") + "/environments")
                 .andExpect(jsonPath("$[0].variables[1].value").value(""));
         call(GET, "/api/projects/" + copy + "/mocks").andExpect(jsonPath("$[0].port").value(4100));
     }

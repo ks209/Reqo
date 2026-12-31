@@ -104,7 +104,9 @@ below the selected one and is connected to it. Select a step to change its setti
   or share: `reqo.json`, then one file for each request (in a folder for each collection), environment, workflow and
   mock server. Passwords, tokens, keys, credential headers and secret variables are written empty unless they are
   `{{variables}}`. Exporting again to the same folder replaces Reqo's files and removes those of deleted requests, and
-  leaves other files alone. **Open from files** makes a new project from such a folder.
+  leaves other files alone. **Open from files** makes a new project from such a folder. Secret variables that are
+  empty there take the values they have in your project of the same name, so after a `git pull` each person opens the
+  folder again and keeps their own secrets.
 
 ## Running workflows in CI
 

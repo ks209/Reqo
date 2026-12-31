@@ -32,8 +32,8 @@ class TransferController {
 
     @PostMapping("/api/projects/import")
     @ResponseStatus(HttpStatus.CREATED)
-    ProjectResponse importProject(@RequestBody @Valid ProjectFiles files) {
-        return projects.importFiles(files);
+    ImportedProject importProject(@RequestBody @Valid ProjectFiles files) {
+        return projects.importFilesKeepingSecrets(files);
     }
 
     @PostMapping("/api/projects/{projectId}/import")

@@ -149,6 +149,23 @@ public class ProjectTransfer {
     /** Creates a new project from the files. Nothing is created when one of them cannot be read. */
     @Transactional
     public ProjectResponse importFiles(ProjectFiles input) {
+        return importFiles(input, false).project;
+    }
+
+    /**
+     * As {@link #importFiles(ProjectFiles)}, and secret variables that are empty in the files take the values they have
+     * in a project of the same name, such as the one opened from these files before: each person keeps their own
+     * secrets while the files are shared.
+     */
+    @Transactional
+    public ImportedProject importFilesKeepingSecrets(ProjectFiles input) {
+        Imported imported = importFiles(input, true);
+        return ImportedProject.of(imported.project, imported.secretsKept, imported.keptFrom);
+    }
+
+    private record Imported(ProjectResponse project, int secretsKept, String keptFrom) {}
+
+    private Imported importFiles(ProjectFiles input, boolean keepSecrets) {
         Map<String, String> files = new TreeMap<>(); // in path order, so a project imports the same way every time
         for (ProjectFiles.File file : input.files()) {
             String path = file.path().replace('\\', '/');
@@ -168,8 +185,25 @@ public class ProjectTransfer {
         if (aboutNode.path("version").asInt(0) > VERSION) {
             throw invalid("This project was exported by a newer Reqo. Update Reqo to open it.");
         }
-        Set<String> taken = new java.util.HashSet<>(projects.list().stream().map(ProjectResponse::name).toList());
-        String name = Names.unique(Names.fit(aboutNode.path("name").asString(""), "Imported project"), taken);
+        List<ProjectResponse> existing = projects.list();
+        Set<String> taken = new java.util.HashSet<>(existing.stream().map(ProjectResponse::name).toList());
+        String wanted = Names.fit(aboutNode.path("name").asString(""), "Imported project");
+        String name = Names.unique(wanted, taken);
+        // The newest project of that name, with its secret values by environment and variable name.
+        ProjectResponse earlier = !keepSecrets ? null : existing.stream()
+                .filter(candidate -> candidate.name().equalsIgnoreCase(wanted))
+                .max(Comparator.comparing(ProjectResponse::createdAt)).orElse(null);
+        Map<String, Map<String, String>> kept = new HashMap<>();
+        if (earlier != null) {
+            for (EnvironmentResponse environment : environments.list(earlier.id())) {
+                Map<String, String> values = kept.computeIfAbsent(environment.name().toLowerCase(java.util.Locale.ROOT),
+                        key -> new HashMap<>());
+                environment.variables().stream()
+                        .filter(variable -> variable.secret() && variable.value() != null && !variable.value().isEmpty())
+                        .forEach(variable -> values.put(variable.name(), variable.value()));
+            }
+        }
+        int[] secretsKept = {0};
         ProjectResponse project = projects.create(valid("reqo.json",
                 new CreateProjectRequest(name, aboutNode.path("description").asString(""))));
 
@@ -217,9 +251,18 @@ public class ProjectTransfer {
                     }
                 }
                 EnvironmentInput environment = convert(path, node, EnvironmentInput.class);
+                Map<String, String> values = environment.name() == null ? Map.of()
+                        : kept.getOrDefault(environment.name().toLowerCase(java.util.Locale.ROOT), Map.of());
+                List<VariableDto> variables = environment.variables().stream().map(variable -> {
+                    String value = values.get(variable.name());
+                    if (variable.secret() && (variable.value() == null || variable.value().isEmpty()) && value != null) {
+                        secretsKept[0]++;
+                        return new VariableDto(variable.name(), value, true);
+                    }
+                    return variable;
+                }).toList();
                 environments.create(project.id(), valid(path, new EnvironmentInput(
-                        Names.unique(Names.fit(environment.name(), "Imported"), environmentNames),
-                        environment.variables())));
+                        Names.unique(Names.fit(environment.name(), "Imported"), environmentNames), variables)));
             } else if (path.startsWith("workflows/")) {
                 JsonNode node = read(path, content);
                 for (JsonNode step : node.path("nodes")) {
@@ -241,7 +284,7 @@ public class ProjectTransfer {
                 mocks.create(project.id(), mock);
             }
         });
-        return project;
+        return new Imported(project, secretsKept[0], secretsKept[0] > 0 ? earlier.name() : null);
     }
 
     private static int depth(String path) {

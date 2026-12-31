@@ -29,7 +29,10 @@ export function DashboardPage({ backendStatus, projectState, onOpenProject }) {
       const project = await api.transfer.importProject();
       if (!project) return null;
       await load();
-      return `Opened “${project.name}” from its files. Fill in the passwords, tokens and secret variables again: exports leave them out.`;
+      const kept = project.secretsKept
+        ? ` Its ${project.secretsKept === 1 ? 'secret variable took its value' : `${project.secretsKept} secret variables took their values`} from “${project.keptFrom}”.`
+        : '';
+      return `Opened “${project.name}” from its files.${kept} Fill in the other passwords, tokens and secret variables: exports leave them out.`;
     });
   const exportProject = (project) =>
     transfer(async () => {
