@@ -20,9 +20,8 @@ What comes next is in [the plan](docs/plan.md).
 
 ## Installing
 
-There is no public release yet. The installers are kept with each run of the
-[Installers workflow](https://github.com/ks209/Reqo/actions/workflows/installers.yml): open the latest one that passed and
-download yours under **Artifacts**. That needs a GitHub account. You can also [build it yourself](#building-the-installers).
+Download the installer for your system from [Releases](https://github.com/ks209/Reqo/releases).
+You can also [build it yourself](#building-the-installers).
 
 | System | File |
 |---|---|
@@ -169,8 +168,8 @@ Run these from the repository root.
 ### Building the installers
 
 `npm run dist` builds the installer for the system it runs on, with a Java runtime made for that system, and
-`npm run smoke` then starts the packaged app once. The Installers workflow does both on every system. It runs for version
-tags and changes to the packaging, and by hand from the Actions tab.
+`npm run smoke` then starts the packaged app once. The Installers workflow does both on every system. It runs for changes
+to the packaging and by hand from the Actions tab. A tag such as `app-v0.1.0` also publishes the installers as a release.
 
 ### Tests
 
