@@ -5,7 +5,7 @@
 
   <groupId>com.reqo</groupId>
   <artifactId>inspector</artifactId>
-  <version>0.4.0</version>
+  <version>0.5.0</version>
   <packaging>pom</packaging>
   <name>Reqo Inspector</name>
 

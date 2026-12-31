@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { api } from '@/services/api';
 import { QrCode } from './QrCode';
 
-const VERSION = 'v0.4.0';
+const VERSION = 'v0.5.0';
 const REPOSITORY = `maven("https://jitpack.io")`;
 const LIBRARY = `implementation("com.github.ks209:Reqo:${VERSION}")`;
 

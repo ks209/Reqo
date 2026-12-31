@@ -30,7 +30,7 @@ The library is served by [JitPack](https://jitpack.io/#ks209/Reqo), built from t
 
    ```kotlin
    dependencies {
-       implementation("com.github.ks209:Reqo:v0.4.0")
+       implementation("com.github.ks209:Reqo:v0.5.0")
    }
    ```
 
@@ -92,7 +92,7 @@ The library adds a small screen to the app's manifest, for the pairing link. It 
 at once in release builds.
 
 To try a change to the library before it is released, run `npm run build:inspector` in the Reqo folder, add
-`mavenLocal()` to the repositories, and use `implementation("com.reqo:inspector-okhttp:0.4.0@aar")` instead.
+`mavenLocal()` to the repositories, and use `implementation("com.reqo:inspector-okhttp:0.5.0@aar")` instead.
 
 ## Pair a phone
 
