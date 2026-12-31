@@ -20,7 +20,7 @@
     <!-- What Android's tools accept everywhere. -->
     <maven.compiler.release>8</maven.compiler.release>
     <okhttp.artifact>okhttp</okhttp.artifact>
-    <okhttp.version>4.12.0</okhttp.version>
+    <okhttp.version>5.5.1</okhttp.version>
     <grpc.version>1.68.1</grpc.version>
   </properties>
 
