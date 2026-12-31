@@ -72,6 +72,13 @@ jobs:
             apps/desktop/release/*.dmg
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
+      # The backend alone, for running workflows in CI: java -jar reqo-backend.jar run <folder>.
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: Reqo-backend
+          if-no-files-found: error
+          path: apps/backend/target/reqo-backend.jar
 
   # Only when all four were built and started.
   release:
@@ -96,6 +103,6 @@ jobs:
       - name: Publish the release
         run: |
           find installers -type f | sort
-          test "$(find installers -type f | wc -l)" -eq 5
+          test "$(find installers -type f | wc -l)" -eq 6
           find installers -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" \
             --verify-tag --title "Reqo ${GITHUB_REF_NAME#app-v}" --notes-file .github/release-notes.md

@@ -41,6 +41,18 @@ jobs:
         run: for n in 2 3 4; do sudo ifconfig lo0 alias 127.0.0.$n up; done
       - run: npm run test:${{ matrix.suite }}
 
+  audit:
+    name: known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # Only what ships in the app. Build tools are left out, as they never reach users.
+      - run: npm audit --omit=dev --audit-level=high
+
   e2e:
     name: end to end (windows-latest)
     runs-on: windows-latest

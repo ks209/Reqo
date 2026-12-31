@@ -26,19 +26,58 @@ final class RunReports {
     // --- JUnit
 
     private static String junit(RunResponse run) {
-        List<Iteration> iterations = iterations(run);
+        return junit(run.workflowName(), List.of(run));
+    }
+
+    /** Several runs in one report, such as those of a run from the command line. */
+    static String junitOf(List<RunResponse> runs) {
+        return junit("Reqo", runs);
+    }
+
+    /** One page for several runs. */
+    static String htmlOf(List<RunResponse> runs) {
+        if (runs.size() == 1) {
+            return html(runs.getFirst());
+        }
+        StringBuilder page = new StringBuilder();
+        for (RunResponse run : runs) {
+            String one = html(run);
+            int start = one.indexOf("<h1>");
+            int end = one.indexOf("<p class=\"meta\">Made by Reqo.</p>");
+            if (page.isEmpty()) {
+                page.append(one, 0, start);
+            }
+            page.append(one, start, end);
+        }
+        return page.append("<p class=\"meta\">Made by Reqo.</p>\n</body></html>\n").toString()
+                .replaceFirst("<title>[^<]*</title>", "<title>Reqo runs</title>");
+    }
+
+    private static String junit(String name, List<RunResponse> runs) {
         StringBuilder xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         int tests = 0;
         int failures = 0;
         int skipped = 0;
-        for (Iteration iteration : iterations) {
-            tests += iteration.steps().size();
-            failures += count(iteration.steps(), StepResult.Status.FAILED);
-            skipped += count(iteration.steps(), StepResult.Status.SKIPPED);
+        long time = 0;
+        for (RunResponse run : runs) {
+            for (Iteration iteration : iterations(run)) {
+                tests += iteration.steps().size();
+                failures += count(iteration.steps(), StepResult.Status.FAILED);
+                skipped += count(iteration.steps(), StepResult.Status.SKIPPED);
+            }
+            time += duration(run);
         }
-        xml.append("<testsuites name=\"").append(xml(run.workflowName())).append("\" tests=\"").append(tests)
+        xml.append("<testsuites name=\"").append(xml(name)).append("\" tests=\"").append(tests)
                 .append("\" failures=\"").append(failures).append("\" skipped=\"").append(skipped)
-                .append("\" time=\"").append(seconds(duration(run))).append("\">\n");
+                .append("\" time=\"").append(seconds(time)).append("\">\n");
+        for (RunResponse run : runs) {
+            suites(run, xml);
+        }
+        return xml.append("</testsuites>\n").toString();
+    }
+
+    private static void suites(RunResponse run, StringBuilder xml) {
+        List<Iteration> iterations = iterations(run);
         for (Iteration iteration : iterations) {
             String suite = iterations.size() == 1 ? run.workflowName()
                     : run.workflowName() + " #" + iteration.number() + data(iteration);
@@ -61,7 +100,6 @@ final class RunReports {
             }
             xml.append("  </testsuite>\n");
         }
-        return xml.append("</testsuites>\n").toString();
     }
 
     private static String className(RunResponse run, Iteration iteration, int total) {

@@ -31,5 +31,8 @@
   },
   "devDependencies": {
     "node": "24.24.0"
+  },
+  "overrides": {
+    "dompurify": "^3.5.3"
   }
 }

@@ -1,9 +1,9 @@
 // Runs the app with Vite hot reload for the renderer. The backend runs from its JAR.
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { requireBuilt, runElectron } from './electron.mjs';
+import { ensureBackend, runElectron } from './electron.mjs';
 
-requireBuilt('apps/backend/target/reqo-backend.jar', 'npm run build:backend');
+ensureBackend();
 
 const requireFromDesktop = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
 const { createServer } = await import(pathToFileURL(requireFromDesktop.resolve('vite')));

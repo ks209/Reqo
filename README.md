@@ -106,6 +106,32 @@ below the selected one and is connected to it. Select a step to change its setti
   `{{variables}}`. Exporting again to the same folder replaces Reqo's files and removes those of deleted requests, and
   leaves other files alone. **Open from files** makes a new project from such a folder.
 
+## Running workflows in CI
+
+The backend runs a project folder's workflows on its own, with no app and no open port, and exits with 1 when one
+fails. It needs Java 21 and `reqo-backend.jar`, which each release has beside the installers.
+
+```
+java -jar reqo-backend.jar run api-tests --env CI --junit reports/reqo.xml
+```
+
+- `--env` picks the environment. Secret variables are empty in a folder, so give them as `REQO_VAR_<name>` environment
+  variables, such as `REQO_VAR_token` from your CI's secrets, or with `--var name=value`.
+- `--workflow NAME` runs only that workflow, and can be given more than once. Otherwise every workflow runs.
+- `--data FILE`, `--iterations N`, `--seed N` and `--keep-going` work as in the app's Run options.
+- `--junit FILE` writes one JUnit report for all of them, and `--html FILE` a page to read.
+
+In GitHub Actions:
+
+```yaml
+- uses: actions/setup-java@v5
+  with: { distribution: temurin, java-version: 21 }
+- run: gh release download --repo ks209/Reqo --pattern reqo-backend.jar
+  env: { GH_TOKEN: ${{ github.token }} }
+- run: java -jar reqo-backend.jar run api-tests --env CI --junit reqo.xml
+  env: { REQO_VAR_token: ${{ secrets.API_TOKEN }} }
+```
+
 ## History
 
 **History** keeps every request sent from the API client with its response, the latest 500, and every run of the
@@ -210,7 +236,7 @@ Run these from the repository root.
 | `npm run setup` | Installs npm dependencies. |
 | `npm run build` | Builds the backend JAR and the renderer. |
 | `npm start` | Runs the app from those builds. |
-| `npm run dev` | Runs the app with hot reload for the renderer. Needs the JAR: run `npm run build:backend` first, and again after changing Java code. |
+| `npm run dev` | Runs the app with hot reload for the renderer. Builds the backend JAR first when it is missing or older than the Java code. |
 | `npm test` | Runs the backend, Electron, React, MCP server and inspector tests. |
 | `npm run mcp` | Runs the MCP server, as Claude would. Reqo must be open, with AI assistants allowed in Settings. |
 | `npm run build:inspector` | Builds the Android library and puts it in your local Maven repository, to try changes before a release. |
