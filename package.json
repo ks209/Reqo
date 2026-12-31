@@ -12,6 +12,7 @@
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
+    "doctor": "node scripts/doctor.mjs",
     "dev": "node scripts/dev.mjs",
     "start": "node scripts/start.mjs",
     "build": "npm run build:backend && npm run build:desktop",
@@ -26,6 +27,7 @@
     "test:backend": "node scripts/mvn.mjs -B -ntp verify",
     "test:desktop": "npm run test -w apps/desktop",
     "test:e2e": "npm run build && npm run build:inspector && npm run test:e2e -w apps/desktop",
+    "test:e2e:only": "npm run test:e2e -w apps/desktop",
     "test:mcp": "npm test -w apps/mcp",
     "mcp": "node apps/mcp/server.mjs"
   },

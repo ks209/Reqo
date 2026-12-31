@@ -183,9 +183,32 @@ function backendPaths() {
   const javaHome = process.env.REQO_JAVA_HOME;
   return {
     javaPath: javaHome ? path.join(javaHome, 'bin', executable) : executable,
-    jarPath: path.join(__dirname, '..', '..', 'backend', 'target', 'reqo-backend.jar'),
+    jarPath: runCopy(path.join(__dirname, '..', '..', 'backend', 'target', 'reqo-backend.jar')),
     dataDir,
   };
+}
+
+/**
+ * In development, the backend runs from a copy of the built JAR, so Maven can build a new one while Reqo runs, on
+ * every system. The next start of Reqo picks the new one up. The copy keeps the JAR's time, which fast starts go by.
+ */
+function runCopy(jar) {
+  const copy = path.join(app.getPath('userData'), 'dev-backend', 'reqo-backend.jar');
+  try {
+    const built = fs.statSync(jar);
+    const kept = fs.existsSync(copy) ? fs.statSync(copy) : null;
+    if (!kept || kept.size !== built.size || kept.mtimeMs !== built.mtimeMs) {
+      fs.mkdirSync(path.dirname(copy), { recursive: true });
+      fs.copyFileSync(jar, `${copy}.part`);
+      fs.utimesSync(`${copy}.part`, built.atime, built.mtime);
+      fs.renameSync(`${copy}.part`, copy);
+    }
+    return copy;
+  } catch (error) {
+    // Such as a copy that a running backend still holds on Windows: use the JAR itself, as before.
+    console.warn(`Running the backend from ${jar}: ${error.message}`);
+    return jar;
+  }
 }
 
 function createWindow() {

@@ -234,6 +234,7 @@ Run these from the repository root.
 | Command | What it does |
 |---|---|
 | `npm run setup` | Installs npm dependencies. |
+| `npm run doctor` | Checks Node, the JDK, the npm packages and adb, and says how to fix what is missing. |
 | `npm run build` | Builds the backend JAR and the renderer. |
 | `npm start` | Runs the app from those builds. |
 | `npm run dev` | Runs the app with hot reload for the renderer. Builds the backend JAR first when it is missing or older than the Java code. |
@@ -244,6 +245,7 @@ Run these from the repository root.
 | `npm run dist` | Builds the installer for the system it runs on, in `apps/desktop/release`. |
 | `npm run smoke` | Starts the packaged app once, with a throwaway data folder, and checks that it works. |
 | `npm run test:e2e` | Builds everything, then drives the real app. Windows open while it runs. |
+| `npm run test:e2e:only` | The same, without building first, after a build you already made. |
 
 ### Building the installers
 
@@ -278,7 +280,7 @@ refuses to start without them.
 | `apps/desktop/e2e` | End-to-end tests |
 | `apps/desktop/build` | The logo and app icons |
 | `apps/mcp` | MCP server, for Claude and other AI assistants |
-| `packages` | The Android inspector library, and places reserved for shared code |
+| `packages/inspector` | The Android inspector library, its sample app and its tests |
 | `.github/workflows` | Tests on every push, and the installers |
 | `scripts` | Build and run helpers |
 

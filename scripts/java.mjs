@@ -40,9 +40,14 @@ function candidates() {
   ];
 }
 
+/** The home of a Java 21 JDK, or undefined. */
+export function findJavaHome() {
+  return candidates().find(isRequiredJdk);
+}
+
 /** Returns the home of a Java 21 JDK, or exits with instructions. */
 export function requireJavaHome() {
-  const home = candidates().find(isRequiredJdk);
+  const home = findJavaHome();
   if (!home) {
     console.error(
       `Reqo needs a Java ${REQUIRED} JDK and none was found.\n` +
