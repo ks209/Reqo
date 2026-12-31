@@ -95,7 +95,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Check that the tag is the version of the app
         run: test "$GITHUB_REF_NAME" = "app-v$(jq -r .version apps/desktop/package.json)"
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           path: installers
           pattern: Reqo-*
