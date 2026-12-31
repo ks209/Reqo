@@ -62,17 +62,24 @@ class MockRuntime {
         }
     }
 
-    /** @throws BindException when the port is taken */
+    /**
+     * Starts a mock, or moves a running one to another port with its items and log.
+     *
+     * @throws BindException when the port is taken. A mock that ran goes on as it was.
+     */
     synchronized void start(String id, int port, MockDefinition definition) throws IOException {
         Running current = running.get(id);
         if (current != null && current.port == port) {
             current.definition = definition;
             return;
         }
-        stop(id);
-        Running next = new Running(id, port, definition);
+        // Opened before the old one closes, which goes on when the new port is taken.
+        Running next = new Running(id, port, definition, current);
         next.open();
         running.put(id, next);
+        if (current != null) {
+            current.close();
+        }
     }
 
     /** Gives the new definition to a running mock. Items of unchanged resources stay. */
@@ -147,14 +154,18 @@ class MockRuntime {
     private final class Running {
         private final String id;
         private final int port;
-        private final ResourceStore store = new ResourceStore();
-        private final ArrayDeque<LogEntry> log = new ArrayDeque<>();
-        private final AtomicLong logIds = new AtomicLong();
+        private final ResourceStore store;
+        private final ArrayDeque<LogEntry> log;
+        private final AtomicLong logIds;
         private volatile MockDefinition definition;
         private HttpServer server;
         private ExecutorService threads;
 
-        Running(String id, int port, MockDefinition definition) {
+        /** @param former the same mock at its former port, whose items and log go on, or null */
+        Running(String id, int port, MockDefinition definition, Running former) {
+            this.store = former == null ? new ResourceStore() : former.store;
+            this.log = former == null ? new ArrayDeque<>() : former.log;
+            this.logIds = former == null ? new AtomicLong() : former.logIds;
             this.id = id;
             this.port = port;
             this.definition = definition;

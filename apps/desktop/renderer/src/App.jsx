@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useBackendStatus } from '@/features/backend/useBackendStatus';
 import { ClientPage } from '@/features/client/ClientPage';
 import { createRequestStore } from '@/features/client/requestStore';
@@ -83,71 +84,79 @@ export function App() {
   return (
     <AppShell activeId={activeId} onNavigate={setActiveId} backendStatus={backendStatus}>
       {/* Always mounted, so that visiting another section keeps the open requests. */}
-      <ClientPage
-        active={activeId === 'client'}
-        store={store}
-        backendStatus={backendStatus}
-        projectState={projectState}
-        project={project}
-        onSelectProject={setProjectId}
-        saveKey={saveKey}
-        onSaveAsked={saveAsked}
-        workspaceVersion={workspaceVersion}
-      />
+      <ErrorBoundary name="The API client" hidden={activeId !== 'client'}>
+        <ClientPage
+          active={activeId === 'client'}
+          store={store}
+          backendStatus={backendStatus}
+          projectState={projectState}
+          project={project}
+          onSelectProject={setProjectId}
+          saveKey={saveKey}
+          onSaveAsked={saveAsked}
+          workspaceVersion={workspaceVersion}
+        />
+      </ErrorBoundary>
       {/* Kept once visited, with its undo history and any change that is still being saved. */}
       {workflowsOpened && (
-        <Suspense fallback={null}>
-          <WorkflowsPage
-            active={activeId === 'workflows'}
-            backendStatus={backendStatus}
-            projectState={projectState}
-            project={project}
-            onSelectProject={setProjectId}
-            workflowWanted={workflowWanted}
-          />
-        </Suspense>
+        <ErrorBoundary name="Workflows" hidden={activeId !== 'workflows'}>
+          <Suspense fallback={null}>
+            <WorkflowsPage
+              active={activeId === 'workflows'}
+              backendStatus={backendStatus}
+              projectState={projectState}
+              project={project}
+              onSelectProject={setProjectId}
+              workflowWanted={workflowWanted}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {/* Kept once visited, like the workflows, so that a change still being saved is not lost. */}
       {mocksOpened && (
-        <Suspense fallback={null}>
-          <MocksPage
-            active={activeId === 'mocks'}
-            backendStatus={backendStatus}
-            projectState={projectState}
-            project={project}
-            onSelectProject={setProjectId}
-            mockWanted={mockWanted}
-          />
-        </Suspense>
+        <ErrorBoundary name="Mock Servers" hidden={activeId !== 'mocks'}>
+          <Suspense fallback={null}>
+            <MocksPage
+              active={activeId === 'mocks'}
+              backendStatus={backendStatus}
+              projectState={projectState}
+              project={project}
+              onSelectProject={setProjectId}
+              mockWanted={mockWanted}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {quickOpen && (
         <QuickOpen projects={projectState.projects} project={project} onChoose={go} onClose={() => setQuickOpen(false)} />
       )}
-      {activeId === 'dashboard' && (
-        <DashboardPage backendStatus={backendStatus} projectState={projectState} onOpenProject={openProject} />
-      )}
-      {activeId === 'inspector' && (
-        <InspectorPage
-          backendStatus={backendStatus}
-          onOpenRequest={openRequest}
-          projects={projectState.projects ?? []}
-          projectId={project?.id ?? null}
-          onSaved={() => setWorkspaceVersion((version) => version + 1)}
-          onMockMade={(mock) => {
-            setProjectId(mock.projectId);
-            setMockWanted({ id: mock.id, projectId: mock.projectId });
-            setActiveId('mocks');
-          }}
-        />
-      )}
-      {activeId === 'history' && <HistoryPage backendStatus={backendStatus} project={project} onOpenRequest={openRequest} />}
-      {activeId === 'playground' && (
-        <Suspense fallback={null}>
-          <PlaygroundPage backendStatus={backendStatus} project={project} />
-        </Suspense>
-      )}
-      {activeId === 'settings' && <SettingsPage theme={theme} onThemeChange={setTheme} />}
-      {section.pending && <PendingPage section={section} />}
+      <ErrorBoundary key={activeId} name={section.label}>
+        {activeId === 'dashboard' && (
+          <DashboardPage backendStatus={backendStatus} projectState={projectState} onOpenProject={openProject} />
+        )}
+        {activeId === 'inspector' && (
+          <InspectorPage
+            backendStatus={backendStatus}
+            onOpenRequest={openRequest}
+            projects={projectState.projects ?? []}
+            projectId={project?.id ?? null}
+            onSaved={() => setWorkspaceVersion((version) => version + 1)}
+            onMockMade={(mock) => {
+              setProjectId(mock.projectId);
+              setMockWanted({ id: mock.id, projectId: mock.projectId });
+              setActiveId('mocks');
+            }}
+          />
+        )}
+        {activeId === 'history' && <HistoryPage backendStatus={backendStatus} project={project} onOpenRequest={openRequest} />}
+        {activeId === 'playground' && (
+          <Suspense fallback={null}>
+            <PlaygroundPage backendStatus={backendStatus} project={project} />
+          </Suspense>
+        )}
+        {activeId === 'settings' && <SettingsPage theme={theme} onThemeChange={setTheme} />}
+        {section.pending && <PendingPage section={section} />}
+      </ErrorBoundary>
     </AppShell>
   );
 }

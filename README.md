@@ -32,7 +32,18 @@ Run these from the repository root.
 | `npm run mcp` | Runs the MCP server, as Claude would. Reqo must be open, with AI assistants allowed in Settings. |
 | `npm run build:inspector` | Builds the Android library and puts it in your local Maven repository, to try changes before a release. |
 | `npm run inspector:sample -- "<pairing code>"` | Runs a sample app, to try the inspector without a phone. |
+| `npm run dist` | Builds the installer for the system it runs on, in `apps/desktop/release`. |
+| `npm run smoke` | Starts the packaged app once, with a throwaway data folder, and checks that it works. |
 | `npm run test:e2e` | Builds everything, then drives the real app. Windows open while it runs. |
+
+## Installers
+
+An installed Reqo brings its own Java. Each installer is built on its own system, because of that Java. The **Installers**
+workflow on GitHub builds all of them (Windows x64, macOS for Apple silicon and Intel, Linux AppImage and deb), starts each
+app once and keeps the files with the run. Start it from the Actions tab; version tags start it too.
+
+They are not signed yet, so Windows SmartScreen and macOS warn before the first start. On Linux, Reqo needs an unlocked
+keyring, such as GNOME Keyring or KWallet, to protect credentials. Connecting Claude still needs Node.js.
 
 ## Using the API client
 
@@ -45,7 +56,7 @@ The app opens on an empty request. Enter a URL and press Ctrl+Enter. No project 
 - **Checks** on the Checks tab run on every response, such as "status equals 200" or "$.id exists". The result shows
   beside the status. A workflow step that sends the request fails when one of its checks fails.
 - **Options** (the slider icon) turn on following redirects, up to 10, and set a time limit of 1 to 300 seconds. On a
-  redirect to another host, credentials are left out. While a request waits, Esc or the Cancel button stops it.
+  redirect to another host, credentials are left out, also in headers with names such as `X-Api-Key`. While a request waits, Esc or the Cancel button stops it.
 - **Environments** belong to a project and hold variables such as `baseUrl`. Mark tokens and passwords as secret.
   Write `{{baseUrl}}` anywhere in the URL, parameters, headers, credentials or body, or copy it with the button next to
   the variable.
@@ -68,7 +79,8 @@ below the selected one and is connected to it. Select a step to change its setti
 
 **History** keeps every request sent from the API client with its response, the latest 500, and every run of the
 project's workflows, the latest 500. Search and filter them, open a sent request again in the API client, or run a
-workflow again. Credentials are stored encrypted, as in saved requests. Responses are kept as they came, on this computer.
+workflow again. Credentials are stored encrypted, as in saved requests, and secrets in addresses are kept as `***`.
+Responses are kept as they came, on this computer.
 
 ## Mock servers
 
@@ -94,7 +106,8 @@ The preview runs in a sandbox with no access to the app, its data or the network
 
 Claude can use Reqo for you: build requests and workflows, send and run them, and read what came back. Open
 **Settings**, turn on **Let AI assistants use Reqo**, and copy the command for Claude Code or the settings for Claude
-Desktop shown there. Secret values and credentials are never shown to Claude. See [the MCP server's README](apps/mcp/README.md).
+Desktop shown there. Claude can set variables but never sees their values, also not in History, and credentials are
+never shown to it. See [the MCP server's README](apps/mcp/README.md).
 
 ## Getting around
 
@@ -112,6 +125,8 @@ connect by a click, and USB works too. Testers need only the app's debug APK: no
 - **Pause** freezes the list while capture goes on, to read without it moving. **Clear** (Ctrl+K) empties it.
 - **Open as request** puts a call into the API client to edit or send it, and **Save request** keeps it in a collection.
 - Copy a call's URL, response body or cURL command, and export the calls shown as a HAR file, with or without credentials.
+  Without, values named like credentials are left out of headers, addresses and bodies. Look through a file before you
+  share it: a secret under an ordinary name stays.
 
 Apps add the library with one dependency from JitPack, `com.github.ks209:Reqo`, for every build type. It works with
 OkHttp, Retrofit and Volley.
@@ -152,7 +167,8 @@ Set `REQO_USER_DATA_DIR` to use another folder during development.
 | `apps/desktop/e2e` | End-to-end tests |
 | `apps/desktop/build` | The logo and app icons |
 | `apps/mcp` | MCP server, for Claude and other AI assistants |
-| `packages` | Reserved for shared code, pending |
+| `packages` | The Android inspector library, and places reserved for shared code |
+| `.github/workflows` | Tests on every push, and the installers |
 | `scripts` | Build and run helpers |
 
 See [docs/architecture.md](docs/architecture.md) for how the parts fit together and why.

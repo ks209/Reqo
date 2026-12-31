@@ -51,7 +51,7 @@ const definition = z
   })
   .describe(
     'A request. Prefer {{variables}} for credentials, such as a bearer token of {{token}}. Secrets read from Reqo show as ' +
-      '"••••••••": send that back unchanged to keep the stored value.',
+      '"••••••••": send that back unchanged to keep the stored value, which only goes to the address it was saved with.',
   );
 
 const step = z.object({
@@ -116,7 +116,7 @@ const mockDefinition = z.object({
 
 const variable = z.object({
   name: z.string(),
-  value: z.string().describe('"••••••••" keeps the stored value of a secret.'),
+  value: z.string().describe('"••••••••" keeps the stored value.'),
   secret: z.boolean().default(false),
 });
 
@@ -234,7 +234,7 @@ export function defineTools(call, { pollMs = 500 } = {}) {
     },
     {
       name: 'list_environments',
-      description: "Lists a project's environments and their variables. Secret values show as \"••••••••\".",
+      description: "Lists a project's environments and the names of their variables. Values are never shown: they are \"••••••••\".",
       readOnly: true,
       input: { projectId: id('project') },
       run: ({ projectId }) => call('environments:list', projectId),
@@ -243,7 +243,7 @@ export function defineTools(call, { pollMs = 500 } = {}) {
       name: 'save_environment',
       description:
         'Creates an environment in a project, or replaces the variables of one given by environmentId. Mark tokens and ' +
-        'passwords secret. Give every variable to keep: those left out are removed.',
+        'passwords secret; a secret one stays secret. Give every variable to keep, with "••••••••" to keep its value: those left out are removed.',
       input: {
         projectId: id('project'),
         environmentId: optionalId('environment'),
@@ -319,7 +319,7 @@ export function defineTools(call, { pollMs = 500 } = {}) {
     },
     {
       name: 'get_run',
-      description: 'Reads a workflow run whole: every step, what it sent and received, its checks and variables.',
+      description: 'Reads a workflow run whole: every step, what it sent and received, its checks and the names of its variables.',
       readOnly: true,
       input: { runId: id('run'), summary: z.boolean().default(false).describe('Only the outcome of each step.') },
       run: async ({ runId, summary }) => {

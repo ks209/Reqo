@@ -1,0 +1,52 @@
+# Installers. "npm run dist" makes the one for the system it runs on, and .github/workflows/installers.yml makes all.
+appId: io.github.ks209.reqo
+productName: Reqo
+copyright: Reqo
+directories:
+  output: release
+  buildResources: build
+artifactName: Reqo-${version}-${os}-${arch}.${ext}
+# The page is built into dist and Electron's part needs no packages, so none are shipped.
+files:
+  - electron/**
+  - '!electron/test/**'
+  - dist/**
+  - build/icon.*
+  - package.json
+  - '!**/node_modules/**'
+npmRebuild: false
+publish: null
+# Made by scripts/bundle.mjs. Outside the archive, because Java and Node run them.
+extraResources:
+  - from: bundle/backend
+    to: backend
+  - from: bundle/jre
+    to: jre
+  - from: bundle/mcp
+    to: mcp
+
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  # Uninstalling leaves projects and credentials where they are.
+  deleteAppDataOnUninstall: false
+
+mac:
+  target: dmg
+  category: public.app-category.developer-tools
+  # Signed ad hoc, which Apple silicon requires. Without an Apple Developer ID, macOS asks before the first start.
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+
+linux:
+  target:
+    - AppImage
+    - deb
+  executableName: reqo
+  category: Development
+  synopsis: Build, test and simulate API workflows
+  maintainer: Reqo <ks209@users.noreply.github.com>

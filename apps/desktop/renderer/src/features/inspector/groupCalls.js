@@ -2,6 +2,15 @@
 // there are grouped as one endpoint.
 const ID_SEGMENT = /^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}|[A-Za-z0-9_-]{24,})$/i;
 
+/** A path may hold a % that is not UTF-8, such as in /caf%E9. It is then taken as written. */
+function decoded(segment) {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 /** The path of a URL with item ids replaced by {id}, and its host. */
 export function endpointOf(url) {
   let host = '';
@@ -13,7 +22,7 @@ export function endpointOf(url) {
   }
   const pattern = pathname
     .split('/')
-    .map((segment) => (ID_SEGMENT.test(decodeURIComponent(segment)) ? '{id}' : segment))
+    .map((segment) => (ID_SEGMENT.test(decoded(segment)) ? '{id}' : segment))
     .join('/');
   return { host, pattern: pattern || '/' };
 }

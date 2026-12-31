@@ -1,28 +1,29 @@
-import { CREDENTIAL } from '@/features/requests/ResponsePanel';
-
-const HIDDEN = '(left out)';
+import { CREDENTIAL, LEFT_OUT, redactText, redactUrl } from '@/lib/credentials';
 
 /**
  * Writes captured calls as an HTTP Archive (HAR 1.2), which browsers' developer tools, Charles and Postman can open.
  *
  * @param calls              in full, as the backend gives them
- * @param leaveOutCredentials replaces the values of headers such as Authorization and Cookie
+ * @param leaveOutCredentials replaces the values of headers, parameters and fields of bodies that are named like
+ *                           credentials, such as Authorization, api_key and password
  */
 export function toHar(calls, { leaveOutCredentials = false } = {}) {
+  const clean = (text, contentType) => (leaveOutCredentials ? redactText(text, contentType) : text);
   const headers = (list) =>
-    list.map(({ name, value }) => ({ name, value: leaveOutCredentials && CREDENTIAL.test(name) ? HIDDEN : value }));
+    list.map(({ name, value }) => ({ name, value: leaveOutCredentials && CREDENTIAL.test(name) ? LEFT_OUT : clean(value) }));
   const entries = calls.map((call) => {
     const { requestBody, response } = call;
+    const url = leaveOutCredentials ? redactUrl(call.url) : call.url;
     const entry = {
       startedDateTime: new Date(call.startedAt).toISOString(),
       time: call.durationMs,
       request: {
         method: call.method,
-        url: call.url,
+        url,
         httpVersion: 'HTTP/1.1',
         cookies: [],
         headers: headers(call.requestHeaders),
-        queryString: queryOf(call.url),
+        queryString: queryOf(url),
         headersSize: -1,
         bodySize: requestBody ? requestBody.sizeBytes : 0,
       },
@@ -35,7 +36,7 @@ export function toHar(calls, { leaveOutCredentials = false } = {}) {
         content: {
           size: response?.sizeBytes ?? 0,
           mimeType: response?.contentType ?? '',
-          ...(response?.body ? { text: response.body } : {}),
+          ...(response?.body ? { text: clean(response.body, response.contentType) } : {}),
         },
         redirectURL: '',
         headersSize: -1,
@@ -46,9 +47,9 @@ export function toHar(calls, { leaveOutCredentials = false } = {}) {
       comment: call.app,
     };
     if (requestBody) {
-      entry.request.postData = { mimeType: requestBody.contentType ?? '', text: requestBody.text ?? '' };
+      entry.request.postData = { mimeType: requestBody.contentType ?? '', text: clean(requestBody.text ?? '', requestBody.contentType) };
     }
-    if (call.error) entry._error = call.error;
+    if (call.error) entry._error = clean(call.error);
     return entry;
   });
   return JSON.stringify({ log: { version: '1.2', creator: { name: 'Reqo', version: '0.2.1' }, entries } }, null, 2);

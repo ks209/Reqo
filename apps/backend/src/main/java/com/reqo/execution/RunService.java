@@ -1,21 +1,26 @@
 package com.reqo.execution;
 
 import com.reqo.common.error.NotFoundException;
+import com.reqo.common.security.CredentialNames;
 import com.reqo.project.ProjectService;
 import com.reqo.request.RequestDefinition;
 import com.reqo.request.RequestResponse;
 import com.reqo.request.RequestService;
+import com.reqo.request.send.SendContext;
 import com.reqo.request.send.SendResult;
 import com.reqo.request.send.SendService;
 import com.reqo.workflow.WorkflowResponse;
 import com.reqo.workflow.WorkflowService;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -98,6 +103,7 @@ public class RunService {
         }
         String environmentId = input == null ? null : input.environmentId();
         Function<String, String> environment = sender.lookup(environmentId);
+        Set<String> environmentSecrets = sender.secretNames(environmentId);
         Instant now = clock.instant();
         WorkflowRun run = transaction.execute(status -> {
             WorkflowRun created = runs.save(new WorkflowRun(workflow.id(), workflow.projectId(), workflow.name(),
@@ -118,9 +124,12 @@ public class RunService {
             }
 
             @Override
-            public SendResult send(RequestDefinition definition,
-                    Function<String, String> lookup) {
-                return sender.send(definition, lookup);
+            public SendResult send(RequestDefinition definition, Function<String, String> lookup,
+                    Set<String> runtime, BooleanSupplier stopped) {
+                Set<String> secrets = new HashSet<>(environmentSecrets);
+                runtime.stream().filter(CredentialNames::matches).forEach(secrets::add);
+                return sender.send(definition, new SendContext(lookup, runtime::contains, secrets,
+                        sendId(run.getId()), stopped));
             }
         }, environment, clock, progress -> holder[0].progress = progress);
         holder[0] = new Live(engine, start);
@@ -136,7 +145,8 @@ public class RunService {
         } catch (RuntimeException e) {
             log.error("Workflow run {} failed unexpectedly", runId, e);
             outcome = new WorkflowEngine.Outcome(RunStatus.FAILED, "Something went wrong. See the backend log.",
-                    state.progress.steps(), state.progress.variables());
+                    state.progress.steps().stream().map(step -> step.status() == StepResult.Status.RUNNING
+                            ? step.failed("Something went wrong.") : step).toList(), state.progress.variables());
         }
         WorkflowEngine.Outcome end = outcome;
         try {
@@ -184,11 +194,17 @@ public class RunService {
                 stored.variables() == null ? Map.of() : stored.variables(), run.getCreatedAt(), run.getFinishedAt());
     }
 
-    /** Asks a run to stop. One that has ended is left as it is. */
+    /** Names the request that a run is sending. It sends one at a time. */
+    private static String sendId(String runId) {
+        return "run-" + runId;
+    }
+
+    /** Stops a run at once, also while it sends a request. One that has ended is left as it is. */
     public void cancel(String id) {
         Live state = live.get(id);
         if (state != null) {
             state.engine.stop();
+            sender.cancel(sendId(id));
         } else {
             find(id);
         }

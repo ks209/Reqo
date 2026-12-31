@@ -211,6 +211,26 @@ class MockApiTest extends ApiTest {
     }
 
     @Test
+    void goesOnWithItsItemsWhenItCannotMoveAndTakesThemAlongWhenItCan() throws Exception {
+        call(POST, "/api/mocks/" + mockId + "/start");
+        send("POST", "/users", "{\"name\":\"Cy\"}");
+        try (ServerSocket taken = new ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            call(PUT, "/api/mocks/" + mockId, input("Shop API", taken.getLocalPort(), DEFINITION))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("PORT_IN_USE"));
+        }
+        call(GET, "/api/mocks/" + mockId).andExpect(jsonPath("$.running").value(true))
+                .andExpect(jsonPath("$.port").value(port));
+        assertThat(send("GET", "/users", null).body()).contains("Cy");
+
+        try (ServerSocket free = new ServerSocket(0)) {
+            port = free.getLocalPort();
+        }
+        call(PUT, "/api/mocks/" + mockId, input("Shop API", port, DEFINITION)).andExpect(status().isOk());
+        assertThat(send("GET", "/users", null).body()).contains("Cy");
+    }
+
+    @Test
     void refusesDefinitionsThatCannotWork() throws Exception {
         String base = "/api/projects/" + projectId + "/mocks";
         for (String wrong : List.of(

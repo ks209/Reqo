@@ -59,7 +59,11 @@ normal result with a code and a message, because the call to Reqo itself worked.
 2. `RequestAssembler` builds the URL, headers, credentials and body, leaving out disabled rows.
 3. `HttpSender` applies one time limit to the whole exchange, including the body, and stops reading at 5 MB.
 
-Redirects are not followed, because API tests need to see them and following one could pass credentials to another host.
+Redirects are shown, not followed, unless the request asks for it. On the way to another origin, `HttpSender` drops headers
+named like credentials (`CredentialNames`), the API key's header and any header that holds a secret.
+
+A result carries the address twice: `url` as sent, for the page, and `safeUrl`, in which `Redactor` replaced secret variables
+and credentials by `***`. Only `safeUrl` is stored, in the history and in runs.
 
 ## Workflows
 
@@ -77,11 +81,12 @@ steps it is connected to; among those that are ready, the highest on the canvas 
 connection into it is taken: its step ran, and after a condition the branch matches. Otherwise it is skipped. The first
 step that fails ends the run.
 
-- Variables set by steps come before those of the chosen environment. Unknown `{{names}}` fail the step.
+- Variables set by steps come before those of the chosen environment. Unknown `{{names}}` fail the step. A value that a step
+  set is data: `{{names}}` in it are not replaced, or a server could ask for any variable.
 - Numbers are compared as numbers, so `12345678901234567890` keeps every digit. Anything else is compared as text.
 - A run that goes on lives in memory, and the page asks for it every 0.4 seconds. It is stored when it ends, with response
-  bodies cut at 256 KB. Runs that were going on when Reqo closed are marked interrupted at the next start.
-- No transaction stays open while a step waits for a server. Stop ends a waiting step at once, and a request when it returns.
+  bodies cut at 256 KB. Steps read the whole body while it runs. Runs that were going on when Reqo closed are marked interrupted at the next start.
+- No transaction stays open while a step waits for a server. Stop ends a waiting step and a request at once.
 - The latest 500 runs are kept.
 
 ## History
@@ -108,9 +113,14 @@ by the user only. The MCP server reads the file at every call.
 
 - The bridge runs the same handlers as the page, which check every id and argument, but only a fixed list of operations.
   Deleting projects, collections, environments and History, pairing phones and files are not on it.
-- Secrets never reach the assistant: secret variables, request credentials, credential headers, cookies of responses,
-  variables named like credentials and the Inspector's pairing code are masked. A masked value sent back keeps the stored
-  one, and a saved request can be sent by its id, so its credentials are used without leaving Reqo.
+- The assistant sets variables but never reads them: every value in an environment or a run is masked. In what comes back
+  from sends, runs, History, mocks and the Inspector, secret values are replaced wherever they appear, and plain ones in
+  addresses and messages. Values seen since the bridge started stay hidden after they are changed or removed.
+- Request credentials, credential headers and parameters, cookies of responses and the pairing code are masked too. A masked
+  value sent back keeps the stored one, and a secret variable stays secret. Stored credentials of a request only go to the
+  address they were saved with.
+- What this cannot stop: an assistant may send a request that uses `{{token}}` to any server, or test a value with a
+  condition. Allow only assistants you trust, and use test credentials.
 - After a change, the bridge tells the page, which reads projects, collections, workflows and History again. An open
   workflow is saved first, then shown as the assistant left it.
 
@@ -156,6 +166,12 @@ is created on first launch and kept in `credentials.key`, encrypted by the opera
 until asked for. A value that cannot be decrypted is shown as missing, so the rest of the data stays usable.
 
 Text typed into headers, parameters, URLs and bodies is not encrypted. Use a secret variable there.
+
+## Packaging
+
+`scripts/bundle.mjs` collects the JAR, a Java runtime made by `jlink` and the MCP server in one file in `apps/desktop/bundle`.
+Electron Builder (`electron-builder.yml`) puts them beside the app, where `main.js` looks for them. `scripts/smoke.mjs`
+starts the result. A Java module that the backend begins to use must be added in `bundle.mjs`; the smoke test notices.
 
 ## Interface
 

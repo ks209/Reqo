@@ -5,6 +5,7 @@ import { JsonTree, parseJsonTree } from '@/components/JsonTree';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useStoredState } from '@/hooks/useStoredState';
+import { CREDENTIAL } from '@/lib/credentials';
 import { formatJson } from '@/lib/json';
 import { cn } from '@/lib/utils';
 
@@ -197,8 +198,6 @@ function Body({ label, view, text, contentType, truncated, empty }) {
     </>
   );
 }
-
-export const CREDENTIAL = /authorization|cookie|token|secret|password|api-?key/i;
 
 function HeaderTable({ headers, hideCredentials = false }) {
   const [shown, setShown] = useState(!hideCredentials);

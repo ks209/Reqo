@@ -49,7 +49,7 @@ export function AgentSettings() {
           Let AI assistants use Reqo
           <span className="block text-muted-foreground">
             Claude can then read and change your projects, send requests, run workflows and read captured calls, while
-            Reqo is open. It never sees secret values or credentials. Deleting projects, collections and History is
+            Reqo is open. It can set variables, but never sees their values or your credentials. Deleting projects, collections and History is
             left to you.
           </span>
         </span>

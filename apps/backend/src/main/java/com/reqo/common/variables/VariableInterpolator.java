@@ -6,6 +6,7 @@ import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -20,12 +21,22 @@ public class VariableInterpolator {
     private static final Pattern REFERENCE = Pattern.compile("\\{\\{\\s*(" + NAME_PATTERN + ")\\s*}}");
 
     private final Function<String, String> lookup;
+    private final Predicate<String> literal;
     private final Set<String> missing = new LinkedHashSet<>();
     private final Deque<String> resolving = new ArrayDeque<>();
 
     /** @param lookup gives the value of a variable, or null if it is not defined */
     public VariableInterpolator(Function<String, String> lookup) {
+        this(lookup, name -> false);
+    }
+
+    /**
+     * @param literal tells which variables hold data from elsewhere, such as a part of a response. Their values are used
+     *                as they are: replacing {{names}} in them would let a server ask for any variable.
+     */
+    public VariableInterpolator(Function<String, String> lookup, Predicate<String> literal) {
         this.lookup = lookup;
+        this.literal = literal;
     }
 
     public String apply(String text) {
@@ -49,6 +60,9 @@ public class VariableInterpolator {
         if (value == null) {
             missing.add(name);
             return reference;
+        }
+        if (literal.test(name)) {
+            return value;
         }
         resolving.push(name);
         try {

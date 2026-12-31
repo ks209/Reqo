@@ -1,0 +1,64 @@
+# Builds the installers for Windows, macOS and Linux, starts each packaged app once, and keeps the files with the run.
+# Start it from the Actions tab. It also runs for version tags and for changes to the packaging.
+name: Installers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths: &packaging # not looked at for tags
+      - .github/workflows/installers.yml
+      - apps/desktop/electron-builder.yml
+      - scripts/bundle.mjs
+      - scripts/smoke.mjs
+  pull_request:
+    paths: *packaging
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest }
+          - { name: linux-x64, os: ubuntu-latest }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: macos-x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - run: npm ci
+      - run: npm run dist
+      - name: Start the packaged app
+        if: runner.os != 'Linux'
+        run: npm run smoke
+      - name: Start the packaged app (Linux)
+        if: runner.os == 'Linux'
+        # Reqo keeps its key in the desktop's keyring, so there has to be a screen and an unlocked keyring.
+        run: |
+          sudo apt-get update && sudo apt-get install -y gnome-keyring xvfb dbus-x11
+          xvfb-run -a dbus-run-session -- bash -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets && npm run smoke'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reqo-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb

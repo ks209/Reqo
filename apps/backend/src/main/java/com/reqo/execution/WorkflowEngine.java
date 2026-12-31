@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -46,12 +47,13 @@ class WorkflowEngine {
     /** Longer bodies are cut short in what a run keeps. */
     static final int MAX_BODY_CHARS = 256_000;
 
-
     /** What the engine needs from the rest of Reqo. */
     interface Services {
         RequestResponse request(String requestId);
 
-        SendResult send(RequestDefinition definition, Function<String, String> lookup);
+        /** @param runtime the variables that steps set, which hold data and are not searched for {{names}} */
+        SendResult send(RequestDefinition definition, Function<String, String> lookup, Set<String> runtime,
+                BooleanSupplier stopped);
     }
 
     /** Thrown when a run is stopped. */
@@ -92,7 +94,8 @@ class WorkflowEngine {
         this.progress = progress;
     }
 
-    /** Asks the run to end. A step that waits ends at once; a request that is being sent ends when it returns. */
+    /** Asks the run to end. A step that waits ends at once; the caller cancels a request
+     * that is being sent. */
     void stop() {
         stopped = true;
     }
@@ -206,18 +209,19 @@ class WorkflowEngine {
         RequestDefinition definition = saved.definition();
         // A step without a name of its own is shown by its request's, as on the canvas.
         String name = node.name().isEmpty() ? saved.name() : node.name();
-        SendResult result = services.send(definition, this::lookup);
+        SendResult result = services.send(definition, this::lookup, Set.copyOf(variables.keySet()), () -> stopped);
         if (stopped) {
             throw new Stopped();
         }
         StepResult.Sent sent = new StepResult.Sent(definition.method().name(),
-                result.url() != null ? result.url() : definition.url());
+                result.safeUrl() != null ? result.safeUrl() : definition.url());
         if (result.error() != null) {
             throw new StepFailure(result.error().message(), new StepResult(node.id(), name, type(node),
                     Status.FAILED, result.error().message(), started, elapsed(started), null, sent, null, null, null));
         }
+        // Later steps read the whole response. Only what is kept is cut short.
+        responses.put(node.id(), result.response());
         Response response = shortened(result.response());
-        responses.put(node.id(), response);
         // The checks saved with the request hold wherever it is sent.
         List<CheckResult> checks = result.checks().isEmpty() ? null : result.checks();
         long failed = result.checks().stream().filter(check -> !check.passed()).count();
@@ -235,10 +239,11 @@ class WorkflowEngine {
         String body = interpolate(config.body());
         String trimmed = body.strip();
         boolean json = trimmed.startsWith("{") || trimmed.startsWith("[");
-        Response response = shortened(new Response(config.status(), "", List.of(),
+        Response whole = new Response(config.status(), "", List.of(),
                 json ? "application/json" : "text/plain", body, false,
-                body.getBytes(StandardCharsets.UTF_8).length, config.milliseconds()));
-        responses.put(node.id(), response);
+                body.getBytes(StandardCharsets.UTF_8).length, config.milliseconds());
+        responses.put(node.id(), whole);
+        Response response = shortened(whole);
         return new StepResult(node.id(), node.name(), type(node), Status.PASSED, describe(response), started,
                 elapsed(started), null, null, response, null, null);
     }
@@ -306,7 +311,7 @@ class WorkflowEngine {
     }
 
     private String interpolate(String text) {
-        VariableInterpolator interpolator = new VariableInterpolator(this::lookup);
+        VariableInterpolator interpolator = new VariableInterpolator(this::lookup, variables::containsKey);
         String result;
         try {
             result = interpolator.apply(text);

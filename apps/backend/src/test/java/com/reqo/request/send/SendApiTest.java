@@ -177,6 +177,44 @@ class SendApiTest extends ApiTest {
     }
 
     @Test
+    void dropsHeadersNamedLikeCredentialsOrHoldingASecretWhenARedirectLeavesTheOrigin() throws Exception {
+        redirect("/away", 307, base.replace("127.0.0.1", "localhost") + "/echo");
+        String environment = createdId("/api/projects/" + newProject() + "/environments",
+                "{\"name\":\"Local\",\"variables\":[{\"name\":\"v\",\"value\":\"hidden-value\",\"secret\":true}]}");
+
+        send("\"" + environment + "\"", "{\"method\":\"GET\",\"url\":\"" + base + "/away\",\"options\":{\"followRedirects\":true},"
+                + "\"headers\":[{\"name\":\"X-Api-Key\",\"value\":\"typed\",\"enabled\":true},"
+                + "{\"name\":\"X-Custom\",\"value\":\"id {{v}}\",\"enabled\":true},"
+                + "{\"name\":\"X-Plain\",\"value\":\"kept\",\"enabled\":true}]}")
+                .andExpect(jsonPath("$.response.status").value(201));
+        assertThat(received.headers().getFirst("X-Api-Key")).isNull();
+        assertThat(received.headers().getFirst("X-Custom")).isNull();
+        assertThat(received.headers().getFirst("X-Plain")).isEqualTo("kept");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://my_service/x", "http:///x", "http://[bad/x", "ftp://a.test/x"})
+    void explainsARedirectThatCannotBeFollowed(String location) throws Exception {
+        redirect("/odd", 302, location);
+
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/odd\",\"options\":{\"followRedirects\":true}}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REDIRECT"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "not json", "{\"id\":", "[]"})
+    void checksOnABodyThatIsNotUsableJsonFindNothing(String body) throws Exception {
+        respond("/odd-body", 200, "application/json", body.getBytes(StandardCharsets.UTF_8));
+
+        send("null", "{\"method\":\"GET\",\"url\":\"" + base + "/odd-body\",\"checks\":["
+                + "{\"source\":\"BODY\",\"path\":\"$.id\",\"operator\":\"EXISTS\",\"expected\":\"\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.response.status").value(200))
+                .andExpect(jsonPath("$.checks[0].passed").value(false));
+    }
+
+    @Test
     void turnsAPostIntoAGetAfterA303AndKeepsItAfterA307() throws Exception {
         redirect("/see-other", 303, base + "/echo");
         redirect("/temporary", 307, base + "/echo");

@@ -8,16 +8,18 @@ import java.util.List;
  *
  * @param url    the address after replacing variables, or after the last redirect that was followed; null if the
  *               request could not be built
+ * @param safeUrl the same address without secrets, for what is kept and for AI assistants; null like {@code url}
  * @param checks the request's checks on the response, empty when there is none or no response
  */
-public record SendResult(String url, Response response, Failure error, List<CheckResult> checks) {
+public record SendResult(String url, String safeUrl, Response response, Failure error, List<CheckResult> checks) {
 
     public SendResult {
         checks = checks == null ? List.of() : List.copyOf(checks);
     }
 
-    public SendResult(String url, Response response, Failure error) {
-        this(url, response, error, List.of());
+    /** One read back from where it was kept, where the address has no secrets. */
+    public static SendResult kept(String safeUrl, Response response, Failure error) {
+        return new SendResult(safeUrl, safeUrl, response, error, List.of());
     }
 
     /**
@@ -31,7 +33,7 @@ public record SendResult(String url, Response response, Failure error, List<Chec
 
     public record Failure(String code, String message) {}
 
-    static SendResult failure(String url, SendException e) {
-        return new SendResult(url, null, new Failure(e.code(), e.getMessage()));
+    static SendResult failure(String url, String safeUrl, String code, String message) {
+        return new SendResult(url, safeUrl, null, new Failure(code, message), List.of());
     }
 }

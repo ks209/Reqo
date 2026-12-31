@@ -33,10 +33,12 @@ Reqo must be open. Claude does what it is asked at once, and Reqo shows each cha
 | `list_history`, `get_history_entry` | Sent requests and their responses |
 | `list_captured_calls`, `get_captured_call` | The Inspector's captured calls |
 
-- **Secrets stay in Reqo.** Secret variables, credentials of requests (tokens, passwords, API keys), headers such as
-  `Authorization` and `Cookie`, and variables such as a token taken from a login are shown as `••••••••`. When Claude
-  sends that back, the stored value is kept. A saved request can be sent by its id, so its credentials are used without
+- **Values stay in Reqo.** Claude can set variables but never read them: every value shows as `••••••••`, also in History and
+  runs. So do credentials of requests (tokens, passwords, API keys) and headers such as `Authorization` and `Cookie`. When
+  Claude sends that back, the stored value is kept, and it only goes to the address it was saved with. A saved request can be sent by its id, so its credentials are used without
   being shown. The Inspector's pairing code is not shown either.
+- **What this cannot stop:** Claude may use a variable, such as `{{token}}`, in a request to any server. Allow only assistants
+  you trust, and use test credentials.
 - **Not offered:** deleting projects, collections, environments, mock servers or History, the Inspector's pairing and phones, and
   files.
 - Turning the setting off ends access at once. Reqo makes a new token at every start.
