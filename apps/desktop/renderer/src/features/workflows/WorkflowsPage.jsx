@@ -93,6 +93,7 @@ export default function WorkflowsPage({ active, backendStatus, projectState, pro
   useEffect(() => {
     if (workflowWanted) openWorkflow(workflowWanted.id);
     // Only when a new one is asked for: openWorkflow changes at every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workflowWanted]);
 
   const save = async (id, workflow) => {

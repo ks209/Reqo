@@ -54,6 +54,7 @@ export default function MocksPage({ active, backendStatus, projectState, project
   useEffect(() => {
     if (mockWanted && mockWanted.projectId === projectId) openMock(mockWanted.id);
     // Only when a new one is asked for: openMock changes at every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mockWanted, projectId]);
 
   const changed = useCallback((summary) => {

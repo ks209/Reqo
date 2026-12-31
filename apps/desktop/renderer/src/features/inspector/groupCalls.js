@@ -14,7 +14,7 @@ function decoded(segment) {
 /** The path of a URL with item ids replaced by {id}, and its host. */
 export function endpointOf(url) {
   let host = '';
-  let pathname = url;
+  let pathname;
   try {
     ({ host, pathname } = new URL(url));
   } catch {

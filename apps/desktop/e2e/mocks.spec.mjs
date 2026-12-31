@@ -19,7 +19,7 @@ async function call(url, init) {
   try {
     return await fetch(url, init);
   } catch (cause) {
-    throw new Error(`${init?.method ?? 'GET'} ${url} failed: ${cause.cause?.code ?? cause.message}`);
+    throw new Error(`${init?.method ?? 'GET'} ${url} failed: ${cause.cause?.code ?? cause.message}`, { cause });
   }
 }
 

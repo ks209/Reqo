@@ -1,6 +1,6 @@
 /** The JSON of a GraphQL request, as the backend writes it. Variables that are not a JSON object are left out. */
 export function graphqlBody(query, variables) {
-  let parsed = null;
+  let parsed;
   try {
     parsed = variables.trim() ? JSON.parse(variables) : null;
   } catch {

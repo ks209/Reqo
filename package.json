@@ -23,6 +23,7 @@
     "dist": "npm run build && node scripts/bundle.mjs && npm run dist -w apps/desktop",
     "smoke": "node scripts/smoke.mjs",
     "test": "npm run test:backend && npm run test:desktop && npm run test:mcp && npm run test:inspector",
+    "lint": "npm run lint -w apps/desktop && node scripts/mvn.mjs -B -ntp -q spotless:check",
     "test:inspector": "node scripts/mvn.mjs -B -ntp -f ../../packages/inspector/pom.xml verify",
     "test:backend": "node scripts/mvn.mjs -B -ntp verify",
     "test:desktop": "npm run test -w apps/desktop",
