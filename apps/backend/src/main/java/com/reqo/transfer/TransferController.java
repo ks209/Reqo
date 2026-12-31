@@ -1,6 +1,5 @@
 package com.reqo.transfer;
 
-import com.reqo.project.ProjectResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
