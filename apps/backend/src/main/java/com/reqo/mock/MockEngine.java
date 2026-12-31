@@ -172,7 +172,7 @@ final class MockEngine {
                 if (node == null) {
                     return null;
                 }
-                node = node.isArray() && part.matches("\\d+") ? node.get(Integer.parseInt(part)) : node.get(part);
+                node = node.isArray() && part.matches("\\d{1,9}") ? node.get(Integer.parseInt(part)) : node.get(part);
             }
             if (node == null || node.isMissingNode() || node.isNull()) {
                 return null;

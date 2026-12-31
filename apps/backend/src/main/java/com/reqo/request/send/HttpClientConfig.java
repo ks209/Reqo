@@ -8,16 +8,18 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 class HttpClientConfig {
 
+    static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
+
     /**
-     * Redirects are shown, not followed: that is what an API test needs to see, and following them would
-     * repeat credentials to another host. {@code shutdownNow} keeps a slow call from delaying exit.
+     * The client never follows redirects by itself. {@link HttpSender} does when a request asks for it, leaving out
+     * credentials on the way to another host. {@code shutdownNow} keeps a slow call from delaying exit.
      */
     @Bean(destroyMethod = "shutdownNow")
     HttpClient httpClient() {
         return HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofSeconds(10))
+                .connectTimeout(CONNECT_TIMEOUT)
                 .build();
     }
 }

@@ -98,7 +98,8 @@ public class OAuthTokens {
         HttpRequest request = builder.header("Content-Type", "application/x-www-form-urlencoded")
                 .header("Accept", "application/json").POST(BodyPublishers.ofString(body.toString())).build();
 
-        SendResult.Response response = sender.send(request, null, false, LIMIT, null, null).response();
+        SendResult.Response response = sender.send(request, null, () -> false, false, LIMIT, null, new Redactor(java.util.List.of()), null)
+                .response();
         JsonNode answer;
         try {
             answer = JSON.readTree(response.body() == null ? "" : response.body());

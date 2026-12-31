@@ -4,11 +4,12 @@ const path = require('node:path');
 
 /**
  * Gives the Base64 key that protects stored credentials, creating it on first use. The file holds the key
- * encrypted by the operating system for the current user (DPAPI on Windows), never the key itself.
+ * encrypted by the operating system for the current user (DPAPI on Windows, Keychain on macOS, the keyring on Linux), never the key itself.
  */
 async function loadEncryptionKey(file, safeStorage) {
   if (!(await safeStorage.isAsyncEncryptionAvailable())) {
-    throw new Error('The operating system credential store is not available, so credentials cannot be protected.');
+    throw new Error('The credential store of the operating system is not available, so credentials cannot be protected.' +
+        (process.platform === 'linux' ? ' Install and unlock a keyring, such as GNOME Keyring or KWallet.' : ''));
   }
   let encrypted;
   try {
@@ -25,7 +26,7 @@ async function loadEncryptionKey(file, safeStorage) {
     return (await safeStorage.decryptStringAsync(encrypted)).result;
   } catch {
     throw new Error(
-      `The key that protects saved credentials cannot be read. It only works for the Windows user who created it. ` +
+      `The key that protects saved credentials cannot be read. It only works for the user of this computer who created it. ` +
         `To continue without the saved credentials, rename ${file} and start again.`,
     );
   }

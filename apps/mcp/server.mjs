@@ -14,7 +14,7 @@ export function createServer(call = createClient()) {
       instructions:
         'Reqo is an API testing app on this computer. Use these tools to read and change its projects, requests, ' +
         'environments and workflows, send requests, run workflows and read what its Inspector captured from phones. ' +
-        'Start with list_projects. Changes show in Reqo at once. Use {{variables}} for credentials; secret values are never shown.',
+        'Start with list_projects. Changes show in Reqo at once. Use {{variables}} for credentials. You can set variables, but their values are never shown.',
     },
   );
   for (const tool of defineTools(call)) {

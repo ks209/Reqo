@@ -40,7 +40,11 @@ function fakeHandlers() {
         auth: { type: 'BEARER', token: 'real-token', oauth2: { tokenUrl: 'https://id.test/token', clientId: 'app', clientSecret: 'real-client-secret' } },
       },
     },
-    environment: { id: ENVIRONMENT, name: 'Local', variables: [{ name: 'password', value: 'hunter2', secret: true }] },
+    environment: { id: ENVIRONMENT, name: 'Local', variables: [
+        { name: 'password', value: 'hunter2', secret: true },
+        { name: 'baseUrl', value: 'http://shop.test', secret: false },
+      ],
+    },
   };
   let polls = 0;
   return {
@@ -54,11 +58,22 @@ function fakeHandlers() {
     'requests:send': async (environmentId, definition, from) => {
       sent.push({ environmentId, definition, from });
       return ok({
-        url: 'http://x/login',
-        response: { status: 200, reason: 'OK', headers: [{ name: 'Set-Cookie', value: 'sid=1' }], body: '{}' },
+        url: 'http://shop.test/login?p=hunter2',
+        safeUrl: 'http://shop.test/login?p=***',
+        response: { status: 200, reason: 'OK', headers: [{ name: 'Set-Cookie', value: 'sid=1' }], body: '{"echo":"hunter2"}' },
         error: null,
       });
     },
+    'history:list': async () => ok([{ id: RUN, method: 'GET', url: 'http://shop.test/a?p=hunter2&api_key=typed', status: 200 }]),
+    'history:get': async () =>
+      ok({
+        id: RUN,
+        definition: { ...structuredClone(stored.request.definition), url: '{{baseUrl}}/a?p={{password}}' },
+        result: {
+          url: 'http://shop.test/a?p=hunter2',
+          response: { status: 200, headers: [], body: JSON.stringify({ form: 'p=hunter2', basic: Buffer.from('hunter2').toString('base64') }) },
+        },
+      }),
     'environments:list': async () => ok([structuredClone(stored.environment)]),
     'environments:update': async (_id, environment) => {
       stored.environment = { ...stored.environment, ...environment };
@@ -74,9 +89,16 @@ function fakeHandlers() {
               workflowName: 'Order',
               status: 'FAILED',
               message: '“Check” failed.',
-              variables: { token: 'abc', userId: '7' },
+              variables: { token: 'abc-def', userId: 'user-77' },
               steps: [
-                { name: 'Login', type: 'HTTP_REQUEST', status: 'PASSED', response: { status: 200, reason: 'OK', headers: [] } },
+                {
+                  name: 'Login',
+                  type: 'HTTP_REQUEST',
+                  status: 'PASSED',
+                  request: { method: 'POST', url: 'http://shop.test/login/user-77' },
+                  response: { status: 200, reason: 'OK', headers: [], body: '{"token":"abc-def"}' },
+                },
+                { name: 'Is it', type: 'CONDITION', status: 'PASSED', branch: 'TRUE', message: 'True: “7” equals “7”' },
                 {
                   name: 'Check',
                   type: 'ASSERTION',
@@ -149,9 +171,53 @@ test('never shows credentials, and keeps them when the mask is sent back', async
     projectId: PROJECT,
     environmentId: ENVIRONMENT,
     name: 'Local',
-    variables: [...environments[0].variables, { name: 'baseUrl', value: 'http://localhost', secret: false }],
+    variables: [...environments[0].variables, { name: 'page', value: '2', secret: false }],
   });
   assert.equal(stored.environment.variables[0].value, 'hunter2');
+  assert.equal(stored.environment.variables[1].value, 'http://shop.test');
+});
+
+test('sets variables but never shows their values, whatever is asked', async () => {
+  const save = (variables) => use('save_environment', { projectId: PROJECT, environmentId: ENVIRONMENT, name: 'Local', variables });
+  const kept = [{ name: 'baseUrl', value: MASK }];
+
+  // Asking for a secret as if it were a plain variable.
+  const { text } = await save([{ name: 'password', value: MASK, secret: false }, ...kept]);
+  assert.doesNotMatch(text, /hunter2|shop\.test/);
+  assert.deepEqual(stored.environment.variables[0], { name: 'password', value: 'hunter2', secret: true });
+  assert.doesNotMatch((await use('list_environments', { projectId: PROJECT })).text, /hunter2|shop\.test/);
+
+  // Under another name there is nothing to keep, and nothing is lost.
+  const renamed = await save([{ name: 'other', value: MASK }, ...kept]);
+  assert.equal(renamed.isError, true);
+  assert.equal(stored.environment.variables[0].value, 'hunter2');
+
+  for (const [tool, args] of [
+    ['list_history', {}],
+    ['get_history_entry', { entryId: RUN }],
+    ['send_request', { requestId: REQUEST, environmentId: ENVIRONMENT }],
+  ]) {
+    const result = await use(tool, args);
+    assert.equal(result.isError, false, result.text);
+    assert.doesNotMatch(result.text, /hunter2|shop\.test|typed|real-|aHVudGVyMg/, tool);
+  }
+
+  // A value that was replaced is still in the History.
+  await save([{ name: 'password', value: 'new-value', secret: true }, ...kept]);
+  assert.doesNotMatch((await use('get_history_entry', { entryId: RUN })).text, /hunter2/);
+  await save([{ name: 'password', value: 'hunter2', secret: true }, ...kept]);
+});
+
+test('never sends stored credentials to another address', async () => {
+  const { definition } = JSON.parse((await use('get_request', { requestId: REQUEST })).text);
+  const count = sent.length;
+  for (const url of ['https://evil.test/login', '{{baseUrl}}.evil.test/login', '{{baseUrl}}@evil.test/login']) {
+    const elsewhere = { ...definition, url };
+    assert.match((await use('send_request', { requestId: REQUEST, definition: elsewhere })).text, /only go to the address/);
+    assert.match((await use('save_request', { requestId: REQUEST, name: 'Login', definition: elsewhere })).text, /only go to the address/);
+  }
+  assert.equal(sent.length, count);
+  assert.equal(stored.request.definition.auth.token, 'real-token');
 });
 
 test('sends a saved request by its id, with its stored credentials, and hides cookies it gets', async () => {
@@ -168,6 +234,10 @@ test('runs a workflow, waits for it to end, and tells what each step did', async
   assert.match(text, /FAILED/);
   assert.match(text, /PASSED Login → 200 OK/);
   assert.match(text, /FAILED Status equals 201 \(got 200\)/);
+
+  const whole = (await use('get_run', { runId: RUN })).text;
+  assert.doesNotMatch(whole, /abc-def|user-77|shop\.test|“7”/);
+  assert.deepEqual(JSON.parse(whole).variables, { token: MASK, userId: MASK });
 });
 
 test('creates a workflow with its steps in one call', async () => {

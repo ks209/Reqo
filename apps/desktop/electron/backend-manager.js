@@ -2,6 +2,7 @@ const { spawn: nodeSpawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { createInterface } = require('node:readline');
+const { localFetch } = require('./local-fetch');
 
 const TOKEN_HEADER = 'X-Reqo-Token';
 const READY_LINE = /^REQO_READY port=(\d+)$/;
@@ -43,7 +44,7 @@ class BackendManager extends EventEmitter {
     this.#options = {
       ...DEFAULTS,
       spawn: nodeSpawn,
-      fetch: globalThis.fetch,
+      fetch: localFetch,
       log: () => {},
       launchArgs: () => ['-jar', options.jarPath],
       ...options,

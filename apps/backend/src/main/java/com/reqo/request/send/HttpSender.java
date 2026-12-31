@@ -1,11 +1,13 @@
 package com.reqo.request.send;
 
+import com.reqo.common.security.CredentialNames;
 import com.reqo.request.send.SendResult.Header;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.CookieHandler;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
@@ -14,13 +16,13 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import javax.net.ssl.SSLException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -31,9 +33,6 @@ public class HttpSender {
 
     static final int MAX_BODY_BYTES = 5 * 1024 * 1024;
     static final int MAX_REDIRECTS = 10;
-
-    /** Headers that carry credentials. They are dropped when a redirect leads to another origin. */
-    private static final Set<String> CREDENTIAL_HEADERS = Set.of("authorization", "proxy-authorization", "cookie");
 
     private final HttpClient client;
     private final Duration timeout;
@@ -58,12 +57,14 @@ public class HttpSender {
 
     /**
      * @param sendId        names the exchange so that {@link #cancel} can stop it, or null
+     * @param stopped       whether to give up before starting, for a stop that came too early for {@link #cancel}
      * @param timeoutLimit  the limit for the whole exchange, redirects included, or null for the default
      * @param secretHeader  another header that carries a credential, such as an API key's, or null
+     * @param secrets       finds secrets in the values of headers
      * @param cookies       a jar that gives and keeps cookies at every hop, or null
      */
-    Answer send(HttpRequest request, String sendId, boolean followRedirects, Duration timeoutLimit,
-            String secretHeader, CookieHandler cookies) {
+    Answer send(HttpRequest request, String sendId, BooleanSupplier stopped, boolean followRedirects,
+            Duration timeoutLimit, String secretHeader, Redactor secrets, CookieHandler cookies) {
         Duration limit = timeoutLimit == null ? timeout : timeoutLimit;
         Exchange exchange = new Exchange();
         if (sendId != null && running.putIfAbsent(sendId, exchange) != null) {
@@ -72,6 +73,9 @@ public class HttpSender {
         long started = System.nanoTime();
         long deadline = started + limit.toNanos();
         try {
+            if (stopped.getAsBoolean()) {
+                throw cancelled();
+            }
             HttpRequest current = request;
             for (int hop = 0; ; hop++) {
                 current = withCookies(current, cookies);
@@ -86,7 +90,7 @@ public class HttpSender {
                     throw new SendException("TOO_MANY_REDIRECTS",
                             "The server redirected more than " + MAX_REDIRECTS + " times.");
                 }
-                current = redirect(current, response.statusCode(), next, secretHeader);
+                current = redirect(current, response.statusCode(), next, secretHeader, secrets);
             }
         } finally {
             if (sendId != null) {
@@ -198,6 +202,11 @@ public class HttpSender {
                 throw new SendException("INVALID_REDIRECT", "The server redirected to " + location + ", which is not "
                         + "an http or https address.");
             }
+            if (target.getHost() == null) {
+                // Such as a name with an underscore, which Java cannot send to.
+                throw new SendException("INVALID_REDIRECT", "The server redirected to " + location
+                        + ", which has no valid host name.");
+            }
             return target;
         } catch (IllegalArgumentException e) {
             throw new SendException("INVALID_REDIRECT", "The server redirected to an address that is not valid: "
@@ -209,7 +218,8 @@ public class HttpSender {
      * The request for the next hop. As browsers do, 303, and 301 or 302 after a POST, become a GET without a body.
      * Credentials go only to the same origin, and never from https down to http.
      */
-    private static HttpRequest redirect(HttpRequest previous, int status, URI next, String secretHeader) {
+    private static HttpRequest redirect(HttpRequest previous, int status, URI next, String secretHeader,
+            Redactor secrets) {
         boolean sameOrigin = origin(previous.uri()).equals(origin(next));
         boolean downgrade = "https".equalsIgnoreCase(previous.uri().getScheme())
                 && "http".equalsIgnoreCase(next.getScheme());
@@ -220,7 +230,8 @@ public class HttpSender {
             if (toGet && (lower.equals("content-type") || lower.equals("content-length"))) {
                 return false;
             }
-            return keepCredentials || !(CREDENTIAL_HEADERS.contains(lower) || lower.equalsIgnoreCase(secretHeader));
+            return keepCredentials || !(CredentialNames.matches(name)
+                    || lower.equalsIgnoreCase(secretHeader) || secrets.contains(value));
         }).uri(next);
         if (toGet) {
             builder.method(previous.method().equals("HEAD") ? "HEAD" : "GET", HttpRequest.BodyPublishers.noBody());
@@ -247,6 +258,10 @@ public class HttpSender {
 
     private SendException explain(Throwable cause, HttpRequest request, Duration limit) {
         String host = request.uri().getAuthority();
+        if (cause instanceof HttpConnectTimeoutException) {
+            return new SendException("TIMEOUT", "Could not connect to " + host + " within "
+                    + HttpClientConfig.CONNECT_TIMEOUT.toSeconds() + " seconds.");
+        }
         if (cause instanceof HttpTimeoutException) {
             return timedOut(limit);
         }

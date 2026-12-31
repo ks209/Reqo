@@ -6,6 +6,7 @@ import com.reqo.project.ProjectService;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -64,6 +65,12 @@ public class EnvironmentService {
             }
             return variable.secret() ? cipher.decrypt(variable.value()) : variable.value();
         };
+    }
+
+    /** The names of the secret variables. */
+    public Set<String> secretNames(String id) {
+        return find(id).getVariables().stream().filter(EnvironmentVariable::secret).map(EnvironmentVariable::name)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     private Environment find(String id) {

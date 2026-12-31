@@ -1,6 +1,7 @@
 package com.reqo.execution;
 
 import com.reqo.common.error.NotFoundException;
+import com.reqo.common.security.CredentialNames;
 import com.reqo.project.ProjectService;
 import com.reqo.request.RequestDefinition;
 import com.reqo.request.RequestResponse;
@@ -8,6 +9,7 @@ import com.reqo.request.RequestService;
 import com.reqo.common.variables.DynamicValues;
 import com.reqo.mock.MockService;
 import com.reqo.request.send.CookieJars;
+import com.reqo.request.send.SendContext;
 import com.reqo.request.send.SendResult;
 import com.reqo.request.send.SendService;
 import com.reqo.workflow.WorkflowResponse;
@@ -16,12 +18,15 @@ import java.net.CookieHandler;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -136,6 +141,7 @@ public class RunService {
         int total = rows.isEmpty() ? (options.iterations() == null ? 1 : options.iterations()) : rows.size();
         boolean iterating = !rows.isEmpty() || total > 1;
         Function<String, String> environment = sender.lookup(environmentId);
+        Set<String> environmentSecrets = sender.secretNames(environmentId);
         Instant now = clock.instant();
         WorkflowRun run = transaction.execute(status -> {
             WorkflowRun created = runs.save(new WorkflowRun(workflow.id(), workflow.projectId(), workflow.name(),
@@ -163,8 +169,12 @@ public class RunService {
                 }
 
                 @Override
-                public SendResult send(RequestDefinition definition, Function<String, String> lookup) {
-                    return sender.send(definition, lookup, cookies);
+                public SendResult send(RequestDefinition definition, Function<String, String> lookup,
+                        Set<String> runtime, BooleanSupplier stopped) {
+                    Set<String> secrets = new HashSet<>(environmentSecrets);
+                    runtime.stream().filter(CredentialNames::matches).forEach(secrets::add);
+                    return sender.send(definition, new SendContext(lookup, runtime::contains, secrets,
+                            sendId(run.getId()), stopped, cookies));
                 }
             }, variables, clock, progress -> state.progress = progress, engineOptions);
         };
@@ -186,7 +196,9 @@ public class RunService {
             end = state.iterating ? iterate(state, rows, engines) : once(state.engine.run());
         } catch (RuntimeException e) {
             log.error("Workflow run {} failed unexpectedly", runId, e);
-            end = new End(RunStatus.FAILED, "Something went wrong. See the backend log.", state.progress.steps(),
+            end = new End(RunStatus.FAILED, "Something went wrong. See the backend log.",
+                    state.progress.steps().stream().map(step -> step.status() == StepResult.Status.RUNNING
+                            ? step.failed("Something went wrong.") : step).toList(),
                     state.progress.variables(), List.copyOf(state.done));
         }
         End result = end;
@@ -315,11 +327,17 @@ public class RunService {
         return RunReports.of(run, format);
     }
 
-    /** Asks a run to stop. One that has ended is left as it is. */
+    /** Names the request that a run is sending. It sends one at a time. */
+    private static String sendId(String runId) {
+        return "run-" + runId;
+    }
+
+    /** Stops a run at once, also while it sends a request. One that has ended is left as it is. */
     public void cancel(String id) {
         Live state = live.get(id);
         if (state != null) {
             state.stop();
+            sender.cancel(sendId(id));
         } else {
             find(id);
         }

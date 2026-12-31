@@ -9,6 +9,7 @@ describe('grouping calls', () => {
     });
     expect(endpointOf('https://a.test/users/me/a1b2c3d4e5f60718').pattern).toBe('/users/me/{id}');
     expect(endpointOf('https://a.test/v2/orders').pattern).toBe('/v2/orders');
+    expect(endpointOf('https://a.test/caf%E9/12').pattern).toBe('/caf%E9/{id}');
     expect(endpointOf('not a url?x').pattern).toBe('not a url');
   });
 

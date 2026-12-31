@@ -8,17 +8,24 @@ import java.util.List;
  *
  * @param url    the address after replacing variables, or after the last redirect that was followed; null if the
  *               request could not be built
+ * @param safeUrl the same address without secrets, for what is kept and for AI assistants; null like {@code url}
  * @param checks the request's checks on the response, empty when there is none or no response
  * @param note   a line about the response to show beside it, such as that it was stopped early, or null
  */
-public record SendResult(String url, Response response, Failure error, List<CheckResult> checks, String note) {
+public record SendResult(String url, String safeUrl, Response response, Failure error, List<CheckResult> checks,
+        String note) {
 
     public SendResult {
         checks = checks == null ? List.of() : List.copyOf(checks);
     }
 
-    public SendResult(String url, Response response, Failure error) {
-        this(url, response, error, List.of(), null);
+    public SendResult(String url, String safeUrl, Response response, Failure error, List<CheckResult> checks) {
+        this(url, safeUrl, response, error, checks, null);
+    }
+
+    /** One read back from where it was kept, where the address has no secrets. */
+    public static SendResult kept(String safeUrl, Response response, Failure error) {
+        return new SendResult(safeUrl, safeUrl, response, error, List.of());
     }
 
     /**
@@ -32,7 +39,7 @@ public record SendResult(String url, Response response, Failure error, List<Chec
 
     public record Failure(String code, String message) {}
 
-    static SendResult failure(String url, SendException e) {
-        return new SendResult(url, null, new Failure(e.code(), e.getMessage()));
+    static SendResult failure(String url, String safeUrl, String code, String message) {
+        return new SendResult(url, safeUrl, null, new Failure(code, message), List.of());
     }
 }

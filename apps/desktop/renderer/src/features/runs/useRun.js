@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/services/api';
 
 const POLL_MS = 400;
+/** A failed look at a run is repeated, waiting longer each time: about 25 seconds in all, enough for a backend restart. */
+const MAX_FAILURES = 8;
 
 /** Starts a run of a workflow and follows it until it ends. */
 export function useRun() {
@@ -11,7 +13,7 @@ export function useRun() {
   const timer = useRef(null);
   const following = useRef(null); // the id of the run followed
 
-  const follow = useCallback(async (id) => {
+  const follow = useCallback(async (id, failures = 0) => {
     if (following.current !== id) return;
     try {
       const next = await api.runs.get(id);
@@ -19,7 +21,13 @@ export function useRun() {
       setRun(next);
       if (next.status === 'RUNNING') timer.current = setTimeout(() => follow(id), POLL_MS);
     } catch (cause) {
-      if (following.current === id) setError(cause.message);
+      if (following.current !== id) return;
+      if (cause.code !== 'NOT_FOUND' && failures < MAX_FAILURES) {
+        timer.current = setTimeout(() => follow(id, failures + 1), Math.min(POLL_MS * 2 ** failures, 5000));
+        return;
+      }
+      setError(cause.message);
+      setRun((last) => last && { ...last, status: 'INTERRUPTED' }); // Whatever became of it, it is not shown as running.
     }
   }, []);
 

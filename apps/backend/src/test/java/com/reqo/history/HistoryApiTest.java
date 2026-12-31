@@ -84,6 +84,21 @@ class HistoryApiTest extends ApiTest {
     }
 
     @Test
+    void neverKeepsSecretsInTheAddress() throws Exception {
+        String environment = createdId("/api/projects/" + newProject() + "/environments", """
+                {"name":"Local","variables":[{"name":"base","value":"%s","secret":false},
+                 {"name":"tenant","value":"s3cr/et value","secret":true}]}""".formatted(base));
+        send("""
+                {"environmentId":"%s","definition":{"method":"GET","url":"{{base}}/orders?tenant={{tenant}}&page=2",
+                 "auth":{"type":"API_KEY","keyName":"k","keyValue":"my-api-key","keyIn":"QUERY"}}}""".formatted(environment));
+
+        call(GET, "/api/history").andExpect(jsonPath("$[0].status").value(200))
+                .andExpect(jsonPath("$[0].url").value(base + "/orders?tenant=***&page=2&k=***"));
+        List<String> stored = jdbc.queryForList("select url || definition from request_history", String.class);
+        org.assertj.core.api.Assertions.assertThat(String.join("", stored)).doesNotContain("my-api-key", "s3cr");
+    }
+
+    @Test
     void deletesOneOrAll() throws Exception {
         send("{\"definition\":{\"method\":\"GET\",\"url\":\"%s/orders\"}}".formatted(base));
         send("{\"definition\":{\"method\":\"GET\",\"url\":\"%s/orders?page=2\"}}".formatted(base));

@@ -1,4 +1,4 @@
-import { CREDENTIAL } from '@/features/requests/ResponsePanel';
+import { CREDENTIAL } from '@/lib/credentials';
 import { capturedRequest } from './capturedRequest';
 
 const MAX_NAME = 120;

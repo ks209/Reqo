@@ -100,5 +100,7 @@ response from History.
 
 **Built:** the Android library is released on JitPack from this repository's tags.
 
-**Still planned:** packaging the desktop app with Electron Builder, a Windows installer, exporting and importing
+**Built since:** installers for Windows, macOS and Linux with Electron Builder, and tests on every push.
+
+**Still planned:** signing the installers, automatic updates, exporting and importing
 projects, the user documentation, and the test runs to go with a release.

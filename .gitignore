@@ -2,6 +2,8 @@ node_modules/
 target/
 dist/
 test-results/
+apps/desktop/bundle/
+apps/desktop/release/
 playwright-report/
 .idea/
 *.log

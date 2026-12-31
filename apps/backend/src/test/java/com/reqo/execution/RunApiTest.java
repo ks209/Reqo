@@ -16,8 +16,10 @@ import com.sun.net.httpserver.HttpServer;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,8 @@ import org.springframework.test.web.servlet.ResultActions;
 class RunApiTest extends ApiTest {
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
+    private final CountDownLatch reached = new CountDownLatch(1);
+    private volatile String kept;
     private HttpServer server;
     private String project;
     private String collection;
@@ -41,6 +45,21 @@ class RunApiTest extends ApiTest {
         server.createContext("/me", exchange -> {
             boolean signedIn = "Bearer abc".equals(exchange.getRequestHeaders().getFirst("Authorization"));
             respond(exchange, signedIn ? 200 : 401, signedIn ? "{\"name\":\"Asha\"}" : "{}");
+        });
+        server.createContext("/large", exchange -> respond(exchange, 200,
+                "{\"filler\":\"" + "x".repeat(300_000) + "\",\"last\":\"found\"}"));
+        server.createContext("/tricky", exchange -> respond(exchange, 200, "{\"note\":\"{{password}}\"}"));
+        server.createContext("/keep", exchange -> {
+            kept = exchange.getRequestURI().getQuery();
+            respond(exchange, 200, "{}");
+        });
+        server.createContext("/never", exchange -> {
+            reached.countDown();
+            try {
+                Thread.sleep(60_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         });
         server.start();
         project = newProject();
@@ -329,6 +348,52 @@ class RunApiTest extends ApiTest {
         call(POST, "/api/workflows/" + workflow + "/runs", "{}").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("WORKFLOW_NOT_READY"))
                 .andExpect(jsonPath("$.detail").value("Fix the problem in the workflow first."));
+    }
+
+    @Test
+    void stopsARequestThatIsBeingSentAtOnce() throws Exception {
+        String slow = request("Slow", "{\"method\":\"GET\",\"url\":\"{{baseUrl}}/never\",\"options\":{\"timeoutSeconds\":50}}");
+        save(node("slow", 0, "{\"type\":\"HTTP_REQUEST\",\"requestId\":\"" + slow + "\"}"), "");
+        String run = start(environment());
+        assertThat(reached.await(10, TimeUnit.SECONDS)).isTrue();
+
+        long asked = System.nanoTime();
+        call(POST, "/api/runs/" + run + "/cancel").andExpect(status().isNoContent());
+        finished(run).andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.steps[0].status").value("FAILED"));
+        assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - asked)).isLessThan(5);
+    }
+
+    @Test
+    void readsTheWholeOfALargeResponse() throws Exception {
+        String large = request("Large", "{\"method\":\"GET\",\"url\":\"{{baseUrl}}/large\"}");
+        save(node("get", 0, "{\"type\":\"HTTP_REQUEST\",\"requestId\":\"" + large + "\"}") + ","
+                + node("take", 100, "{\"type\":\"EXTRACT_VARIABLE\",\"from\":\"\",\"variables\":[{\"name\":\"last\","
+                        + "\"source\":\"BODY\",\"path\":\"$.last\"}]}"), edge("get", "take"));
+
+        finished(start(environment())).andExpect(jsonPath("$.status").value("PASSED"))
+                .andExpect(jsonPath("$.variables.last").value("found"))
+                .andExpect(jsonPath("$.steps[0].response.truncated").value(true));
+    }
+
+    @Test
+    void neverReplacesVariablesNamedInAResponseAndKeepsSecretsOutOfTheAddress() throws Exception {
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        String environment = createdId("/api/projects/" + project + "/environments",
+                "{\"name\":\"Secret\",\"variables\":[{\"name\":\"baseUrl\",\"value\":\"" + base + "\",\"secret\":false},"
+                        + "{\"name\":\"password\",\"value\":\"hunter2\",\"secret\":true}]}");
+        String tricky = request("Tricky", "{\"method\":\"GET\",\"url\":\"{{baseUrl}}/tricky\"}");
+        String keep = request("Keep", "{\"method\":\"GET\",\"url\":\"{{baseUrl}}/keep\",\"params\":["
+                + "{\"name\":\"note\",\"value\":\"{{note}}\",\"enabled\":true},{\"name\":\"p\",\"value\":\"{{password}}\",\"enabled\":true}]}");
+        save(node("get", 0, "{\"type\":\"HTTP_REQUEST\",\"requestId\":\"" + tricky + "\"}") + ","
+                + node("take", 100, "{\"type\":\"EXTRACT_VARIABLE\",\"from\":\"\",\"variables\":[{\"name\":\"note\","
+                        + "\"source\":\"BODY\",\"path\":\"$.note\"}]}") + ","
+                + node("send", 200, "{\"type\":\"HTTP_REQUEST\",\"requestId\":\"" + keep + "\"}"),
+                edge("get", "take") + "," + edge("take", "send"));
+
+        finished(start(environment)).andExpect(jsonPath("$.status").value("PASSED"))
+                .andExpect(jsonPath("$.steps[2].request.url").value(base + "/keep?note=%7B%7Bpassword%7D%7D&p=***"));
+        assertThat(kept).isEqualTo("note={{password}}&p=hunter2");
     }
 
     @Test

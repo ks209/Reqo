@@ -1,0 +1,101 @@
+# Builds the installers for Windows, macOS and Linux, starts each packaged app once, and keeps the files with the run.
+# Start it from the Actions tab. It also runs for changes to the packaging, and for app-v* tags, which publish a release.
+# Tags that start with v are versions of the Android inspector library, which JitPack builds.
+name: Installers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: ['app-v*']
+    paths: &packaging # not looked at for tags
+      - .github/workflows/installers.yml
+      - apps/desktop/electron-builder.yml
+      - scripts/bundle.mjs
+      - scripts/smoke.mjs
+  pull_request:
+    paths: *packaging
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest }
+          - { name: linux-x64, os: ubuntu-latest }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: macos-x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - run: npm ci
+      - name: Build the installer
+        shell: bash
+        # What went wrong also shows on the page of the run, which needs no search through the log.
+        run: |
+          set -o pipefail
+          npm run dist 2>&1 | tee dist.log || {
+            # In one annotation, without npm's own lines and stack traces. %0A is a line break there.
+            echo "::error::$(grep -vE 'npm error|^ +at |duplicate dependency' dist.log | tail -30 | cut -c1-600 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
+      - name: Start the packaged app
+        if: runner.os != 'Linux'
+        run: npm run smoke
+      - name: Start the packaged app (Linux)
+        if: runner.os == 'Linux'
+        # Reqo keeps its key in the desktop's keyring, so there has to be a screen and an unlocked keyring.
+        run: |
+          sudo apt-get update && sudo apt-get install -y gnome-keyring xvfb dbus-x11
+          xvfb-run -a dbus-run-session -- bash -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets && npm run smoke'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reqo-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+
+  # Only when all four were built and started.
+  release:
+    name: release
+    if: startsWith(github.ref, 'refs/tags/app-v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check that the tag is the version of the app
+        run: test "$GITHUB_REF_NAME" = "app-v$(jq -r .version apps/desktop/package.json)"
+      - uses: actions/download-artifact@v5
+        with:
+          path: installers
+          pattern: Reqo-*
+          merge-multiple: true
+      - name: Publish the release
+        run: |
+          find installers -type f | sort
+          test "$(find installers -type f | wc -l)" -eq 5
+          find installers -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" \
+            --verify-tag --title "Reqo ${GITHUB_REF_NAME#app-v}" --notes-file .github/release-notes.md

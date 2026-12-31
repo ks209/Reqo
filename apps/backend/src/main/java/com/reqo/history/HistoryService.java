@@ -44,7 +44,8 @@ public class HistoryService {
         RequestDefinition definition = input.definition();
         RequestDefinition stored = definition.withAuth(definition.auth().mapCredentials(cipher::encrypt));
         SendResult.Response response = result.response() == null ? null : shortened(result.response());
-        String url = result.url() != null ? result.url() : definition.url();
+        // Never the address as sent: it may hold an API key or a secret variable.
+        String url = result.safeUrl() != null ? result.safeUrl() : definition.url();
         history.save(new HistoryEntry(new HistoryEntry.Sent(projectOrNull(input.projectId()), input.requestId(),
                 input.environmentId(), name(input.name()), definition.method().name(), limit(url, 8000),
                 json.writeValueAsString(stored),
@@ -70,7 +71,7 @@ public class HistoryService {
         HistoryEntry entry = find(id);
         RequestDefinition stored = json.readValue(entry.getDefinition(), RequestDefinition.class);
         RequestDefinition definition = stored.withAuth(stored.auth().mapCredentials(cipher::decryptOrNull));
-        SendResult result = new SendResult(entry.getUrl(),
+        SendResult result = SendResult.kept(entry.getUrl(),
                 entry.getResponse() == null ? null : json.readValue(entry.getResponse(), SendResult.Response.class),
                 entry.getErrorCode() == null ? null
                         : new SendResult.Failure(entry.getErrorCode(), entry.getErrorMessage()));

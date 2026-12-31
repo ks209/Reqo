@@ -2,6 +2,7 @@ package com.reqo.check;
 
 import com.jayway.jsonpath.InvalidPathException;
 import com.jayway.jsonpath.JsonPath;
+import com.jayway.jsonpath.JsonPathException;
 import com.jayway.jsonpath.PathNotFoundException;
 import com.reqo.request.send.SendResult;
 import com.reqo.request.send.SendResult.Response;
@@ -78,10 +79,8 @@ public final class ResponseChecks {
                     yield value instanceof String text ? text
                             : value instanceof Map<?, ?> || value instanceof List<?> ? JSON.writeValueAsString(value)
                             : String.valueOf(value);
-                } catch (PathNotFoundException e) {
-                    yield null;
-                } catch (InvalidPathException e) {
-                    // Also when the body is not JSON.
+                } catch (JsonPathException | IllegalArgumentException e) {
+                    // Nothing is there, or the body is empty, cut short or not JSON.
                     yield null;
                 }
             }

@@ -4,7 +4,11 @@ const { rm, writeFile } = require('node:fs/promises');
 
 /** Stands for a secret that an assistant is not shown. Sent back unchanged, it keeps the stored value. */
 const MASK = '••••••••';
-const CREDENTIAL = /authorization|cookie|token|secret|password|api-?key/i;
+/** The backend (CredentialNames.java) and the page (lib/credentials.js) use the same names. Change them together. */
+const CREDENTIAL =
+  /authorization|cookie|token|secret|passw|pwd|api[-_]?key|access[-_]?key|credential|signature|session[-_]?id|^x-auth|^(?:auth|key|sig|jwt|pin|otp)$/i;
+/** Shorter values are only hidden where they stand alone. Inside other text they match by chance. */
+const MIN_HIDDEN_LENGTH = 4;
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 
 /**
@@ -54,7 +58,8 @@ const OPERATIONS = {
 /**
  * Lets AI assistants, through Reqo's MCP server, use the operations above while the user allows it. It listens on
  * 127.0.0.1 with a token of its own, made at each start, and writes both to `file` for the MCP server to read. The file
- * is deleted when it stops. Secrets are never shown: secret variables, credentials and credential headers are masked.
+ * is deleted when it stops. An assistant can set variables but never read their values, wherever these turn up, and
+ * credentials and credential headers are masked.
  *
  * @param handlers the IPC handlers, by channel, which check their arguments
  * @param onChange called with the operation after something was changed, so the page can show it
@@ -62,8 +67,10 @@ const OPERATIONS = {
 function createAgentBridge({ handlers, file, onChange = () => {}, log = () => {} }) {
   let server = null;
   let token = null;
+  // Values seen so far. One that was changed or removed since may still be in the History.
+  const known = { all: new Set(), secret: new Set() };
 
-  const run = (operation, args) => perform(handlers, operation, args);
+  const run = (operation, args) => perform(handlers, operation, args, known);
 
   async function handle(request, response) {
     const reply = (status, body) => {
@@ -135,9 +142,16 @@ function createAgentBridge({ handlers, file, onChange = () => {}, log = () => {}
 }
 
 /** Runs an operation, hiding secrets in what it gives and keeping stored ones where the assistant sent the mask. */
-async function perform(handlers, operation, args) {
+async function perform(handlers, operation, args, known) {
   const call = (name, ...rest) => handlers[name](...rest);
+  /** Runs it, then hides the values of variables in what it gives. Without knowing them, it does not run. */
+  const guarded = async (change, ...rest) => {
+    const problem = await learnVariables(call, known);
+    return problem ?? mapData(await call(operation, ...rest), change);
+  };
   switch (operation) {
+    case 'requests:list':
+      return mapData(await call(operation, ...args), (requests) => requests.map((request) => ({ ...request, url: maskUrl(request.url) })));
     case 'requests:get':
       return mapData(await call(operation, ...args), maskRequest);
     case 'requests:update': {
@@ -149,60 +163,76 @@ async function perform(handlers, operation, args) {
         maskRequest,
       );
     }
-    case 'requests:create':
-      return mapData(await call(operation, ...args), maskRequest);
+    case 'requests:create': {
+      const [collectionId, request] = args;
+      return mapData(await call(operation, collectionId, { ...request, definition: unmaskDefinition(request?.definition, null) }), maskRequest);
+    }
     case 'requests:send': {
       // A saved request can be sent by its id alone, so its credentials never leave Reqo.
       const [environmentId, definition, from] = args;
-      let sent = definition;
+      let sent = unmaskDefinition(definition, null, !from?.requestId);
       if (from?.requestId) {
         const stored = await call('requests:get', from.requestId);
         if (!stored.ok) return stored;
         sent = definition ? unmaskDefinition(definition, stored.data.definition) : stored.data.definition;
       }
       if (!sent) throw new Error('Give a request definition, or the id of a saved request.');
-      return mapData(await call(operation, environmentId, sent, from), maskResult);
+      return guarded((result) => hideValues(maskResult(result), known), environmentId, sent, from);
     }
     case 'environments:list':
-    case 'environments:create':
-      return mapData(await call(operation, ...args), (data) => (Array.isArray(data) ? data.map(maskEnvironment) : maskEnvironment(data)));
+      return mapData(await call(operation, ...args), (list) => list.map(maskEnvironment));
+    case 'environments:create': {
+      const [projectId, environment] = args;
+      const variables = keepVariables(environment?.variables, []);
+      return mapData(await call(operation, projectId, { ...environment, variables }), maskEnvironment);
+    }
     case 'environments:update': {
-      // The project is needed to read what is stored.
+      // What is stored tells which values to keep, and which must stay secret.
       const [environmentId, environment, projectId] = args;
-      let variables = environment?.variables;
-      if (Array.isArray(variables) && variables.some(({ value }) => value === MASK)) {
-        if (!projectId) throw new Error('Give the project id, to keep secret values that were sent masked.');
-        const listed = await call('environments:list', projectId);
-        if (!listed.ok) return listed;
-        const stored = listed.data.find(({ id }) => id === environmentId)?.variables ?? [];
-        variables = variables.map((variable) =>
-          variable.value === MASK ? { ...variable, value: stored.find(({ name }) => name === variable.name)?.value ?? '' } : variable,
-        );
-      }
+      if (!projectId) throw new Error('Give the project id too.');
+      const listed = await call('environments:list', projectId);
+      if (!listed.ok) return listed;
+      const stored = listed.data.find(({ id }) => id === environmentId)?.variables ?? [];
+      learn(stored, known);
+      const variables = keepVariables(environment?.variables, stored);
       return mapData(await call(operation, environmentId, { ...environment, variables }), maskEnvironment);
     }
+    case 'history:list':
+      return guarded((entries) => hideValues(entries.map((entry) => ({ ...entry, url: maskUrl(entry.url) })), known), ...args);
     case 'history:get':
-      return mapData(await call(operation, ...args), (entry) => ({
-        ...entry,
-        definition: maskDefinition(entry.definition),
-        result: entry.result && maskResult(entry.result),
-      }));
+      return guarded(
+        (entry) =>
+          hideValues({ ...entry, definition: maskDefinition(entry.definition), result: entry.result && maskResult(entry.result) }, known),
+        ...args,
+      );
     case 'runs:get':
     case 'runs:start':
-      return mapData(await call(operation, ...args), maskRun);
+      return guarded((run) => maskRun(run, known), ...args);
+    case 'runs:list':
+      return guarded((runs) => hideValues(runs, known), ...args);
     case 'capture:state':
       // The pairing code lets a phone connect, so it stays in Reqo.
-      return mapData(await call(operation, ...args), ({ pairingCode, pairingLink, ...state }) => state);
+      return guarded(
+        ({ pairingCode, pairingLink, ...state }) => hideSecrets({ ...state, ...(state.calls && { calls: state.calls.map(maskCall) }) }, known),
+        ...args,
+      );
     case 'capture:call':
-      return mapData(await call(operation, ...args), maskCall);
+      return guarded((captured) => hideSecrets(maskCall(captured), known), ...args);
+    case 'capture:calls':
+      return guarded((calls) => hideSecrets(calls.map(maskCall), known), ...args);
     case 'mocks:activity':
       // Apps that call a mock may send their real credentials.
-      return mapData(await call(operation, ...args), (activity) => ({
-        ...activity,
-        log: activity.log.map((entry) => ({ ...entry, requestHeaders: maskRows(entry.requestHeaders) })),
-      }));
-    case 'capture:calls':
-      return mapData(await call(operation, ...args), (calls) => calls.map(maskCall));
+      return guarded(
+        (activity) =>
+          hideSecrets(
+            {
+              ...activity,
+              log: activity.log.map((entry) => ({ ...entry, path: maskUrl(entry.path), requestHeaders: maskRows(entry.requestHeaders) })),
+            },
+            known,
+          ),
+        ...args,
+      );
     default:
       return call(operation, ...args);
   }
@@ -212,6 +242,85 @@ function mapData(result, change) {
   return result?.ok && result.data != null ? { ...result, data: change(result.data) } : result;
 }
 
+// --- variables: an assistant sets them, and never reads them
+
+function learn(variables, known) {
+  for (const { value, secret } of variables ?? []) {
+    if (!value) continue;
+    known.all.add(value);
+    if (secret) known.secret.add(value);
+  }
+}
+
+/** Reads the variables of every environment. Gives the failed result if it cannot, and otherwise nothing. */
+async function learnVariables(call, known) {
+  const projects = await call('projects:list');
+  if (!projects.ok) return projects;
+  for (const { id } of projects.data) {
+    const environments = await call('environments:list', id);
+    if (!environments.ok) return environments;
+    environments.data.forEach(({ variables }) => learn(variables, known));
+  }
+  return null;
+}
+
+/** Puts stored values back where the assistant sent the mask. A secret variable stays secret. */
+function keepVariables(variables, stored) {
+  if (!Array.isArray(variables)) return variables;
+  return variables.map((variable) => {
+    const former = stored.find(({ name }) => name === variable.name);
+    if (variable.value === MASK && !former) {
+      throw new Error(`No value is stored for “${variable.name}”, so give one. To rename a variable, set its value again.`);
+    }
+    return {
+      ...variable,
+      value: variable.value === MASK ? former.value : variable.value,
+      secret: variable.secret === true || former?.secret === true,
+    };
+  });
+}
+
+function maskEnvironment(environment) {
+  return { ...environment, variables: environment.variables?.map((variable) => ({ ...variable, value: variable.value && MASK })) };
+}
+
+/** What names or classifies something is never a value. */
+const NOT_TEXT = /^(?:id|.*Id|status|type|method|branch|source|operator|code|errorCode|.*At|at)$/;
+/** Texts in which Reqo fills in variables, so that values of plain ones are hidden there too. */
+const FILLED_IN = new Set(['url', 'message', 'errorMessage', 'description']);
+
+/** How a value may be written in a URL, a form, JSON or a header. */
+function spellings(values) {
+  const all = new Set();
+  for (const value of values) {
+    if (value.length < MIN_HIDDEN_LENGTH) continue;
+    all.add(value).add(new URLSearchParams([['', value]]).toString().slice(1));
+    all.add(JSON.stringify(value).slice(1, -1)).add(Buffer.from(value).toString('base64'));
+    all.add(encodeURIComponent(value.toWellFormed()));
+  }
+  return [...all].sort((a, b) => b.length - a.length);
+}
+
+function hide(data, { all, secret }) {
+  const everywhere = spellings(secret);
+  const filledIn = spellings(all);
+  const walk = (value, key) => {
+    if (Array.isArray(value)) return value.map((item) => walk(item, key));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, walk(item, name)]));
+    if (typeof value !== 'string' || NOT_TEXT.test(key ?? '')) return value;
+    if (secret.has(value)) return MASK;
+    return (FILLED_IN.has(key) ? filledIn : everywhere).reduce((text, spelling) => text.replaceAll(spelling, MASK), value);
+  };
+  return walk(data);
+}
+
+/** Hides secret variables everywhere, and plain ones where Reqo filled them in. */
+const hideValues = (data, known) => hide(data, known);
+/** Hides secret variables only: for what other programs sent, where a plain value is there by chance. */
+const hideSecrets = (data, { secret }) => hide(data, { all: secret, secret });
+
+// --- credentials
+
 const maskRequest = (request) => ({ ...request, definition: maskDefinition(request.definition) });
 
 /** A value that only names variables shows nothing secret, so it stays. */
@@ -219,6 +328,24 @@ const hidden = (value) => (value && !/^\s*(?:Bearer\s+|Basic\s+)?\{\{[^}]+\}\}\s
 
 function maskRows(rows) {
   return rows?.map((row) => (CREDENTIAL.test(row.name) ? { ...row, value: hidden(row.value) } : row));
+}
+
+/** Hides the password in an address, and parameters named like credentials. */
+function maskUrl(url) {
+  if (typeof url !== 'string') return url;
+  return url
+    .replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i, `$1${MASK}@`)
+    .replace(/([?&])([^=&#]+)=([^&#]*)/g, (pair, separator, name, value) =>
+      CREDENTIAL.test(decode(name)) ? `${separator}${name}=${hidden(value)}` : pair,
+    );
+}
+
+function decode(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
 }
 
 function maskDefinition(definition) {
@@ -230,63 +357,99 @@ function maskDefinition(definition) {
     keyValue: hidden(definition.auth.keyValue),
     oauth2: definition.auth.oauth2 && { ...definition.auth.oauth2, clientSecret: hidden(definition.auth.oauth2.clientSecret) },
   };
-  return { ...definition, auth, headers: maskRows(definition.headers), params: maskRows(definition.params) };
+  return { ...definition, url: maskUrl(definition.url), auth, headers: maskRows(definition.headers), params: maskRows(definition.params) };
 }
 
-/** Puts stored values back where the assistant sent the mask. */
-function unmaskDefinition(next, stored) {
+/** The part of a URL that decides where it goes, as typed. */
+const destination = (url) => /^(?:[a-z][a-z0-9+.-]*:\/\/)?[^/?#]*/i.exec(String(url ?? '').trim())[0].toLowerCase();
+
+/**
+ * Puts stored values back where the assistant sent the mask. They only go where they were saved to go: otherwise an
+ * assistant could have them sent to any server.
+ */
+function unmaskDefinition(next, stored, refuse = true) {
   if (!next) return next;
-  const keep = (value, storedValue) => (value === MASK ? (storedValue ?? '') : value);
+  let used = false;
+  const keep = (value, storedValue, what) => {
+    if (value !== MASK) return value;
+    if (!storedValue) {
+      if (!refuse) return value;
+      throw new Error(`No value is stored for ${what}, so give one, such as a {{variable}}.`);
+    }
+    used = true;
+    return storedValue;
+  };
   const rows = (list, storedList = []) =>
-    list?.map((row) => (row.value === MASK ? { ...row, value: storedList.find(({ name }) => name === row.name)?.value ?? '' } : row));
-  return {
+    list?.map((row) => ({ ...row, value: keep(row.value, storedList.find(({ name }) => name === row.name)?.value, `“${row.name}”`) }));
+  let { url } = next;
+  if (typeof url === 'string' && url.includes(MASK)) {
+    if (url === maskUrl(stored?.url)) url = stored.url;
+    else if (refuse) throw new Error('The URL holds a hidden credential. Send it unchanged, or put a {{variable}} in its place.');
+  }
+  const definition = {
     ...next,
+    url,
     auth: next.auth && {
       ...next.auth,
-      token: keep(next.auth.token, stored?.auth?.token),
-      password: keep(next.auth.password, stored?.auth?.password),
-      keyValue: keep(next.auth.keyValue, stored?.auth?.keyValue),
+      token: keep(next.auth.token, stored?.auth?.token, 'the token'),
+      password: keep(next.auth.password, stored?.auth?.password, 'the password'),
+      keyValue: keep(next.auth.keyValue, stored?.auth?.keyValue, 'the API key'),
       oauth2: next.auth.oauth2 && {
         ...next.auth.oauth2,
-        clientSecret: keep(next.auth.oauth2.clientSecret, stored?.auth?.oauth2?.clientSecret),
+        clientSecret: keep(next.auth.oauth2.clientSecret, stored?.auth?.oauth2?.clientSecret, 'the client secret'),
       },
     },
     headers: rows(next.headers, stored?.headers),
     params: rows(next.params, stored?.params),
   };
+  if (used && destination(url) !== destination(stored.url)) {
+    throw new Error('Stored credentials only go to the address they were saved with. Keep the start of the URL, or give other credentials.');
+  }
+  return definition;
 }
 
 function maskResponse(response) {
   return response && { ...response, headers: maskRows(response.headers) };
 }
 
-function maskResult(result) {
-  return { ...result, response: maskResponse(result.response) };
+/** Shows the address without secrets that the backend gives, never the one that was sent. */
+function maskResult({ safeUrl, ...result }) {
+  return { ...result, url: maskUrl(safeUrl ?? result.url), response: maskResponse(result.response) };
 }
 
-/** Variables named like credentials, such as a token taken from a login, are hidden. */
-function maskVariables(variables) {
-  if (!variables) return variables;
-  return Object.fromEntries(Object.entries(variables).map(([name, value]) => [name, CREDENTIAL.test(name) ? MASK : value]));
-}
-
-function maskRun(run) {
+/** Variables of a run are hidden like those of an environment, and what they hold is hidden in its texts. */
+function maskRun(run, known) {
+  const values = { all: new Set(known.all), secret: new Set(known.secret) };
+  for (const variables of [run.variables, ...(run.steps ?? []).map((step) => step.variables)]) {
+    learn(Object.entries(variables ?? {}).map(([name, value]) => ({ value, secret: CREDENTIAL.test(name) })), values);
+  }
+  const maskAll = (variables) => variables && Object.fromEntries(Object.keys(variables).map((name) => [name, MASK]));
   return {
-    ...run,
-    variables: maskVariables(run.variables),
-    steps: run.steps?.map((step) => ({ ...step, response: maskResponse(step.response), variables: maskVariables(step.variables) })),
-  };
-}
-
-function maskEnvironment(environment) {
-  return {
-    ...environment,
-    variables: environment.variables?.map((variable) => (variable.secret ? { ...variable, value: MASK } : variable)),
+    ...hideValues(
+      {
+        ...run,
+        steps: run.steps?.map((step) => ({
+          ...step,
+          // A condition tells both of its values.
+          message: step.type === 'CONDITION' ? step.message?.replace(/^(True|False): .*$/s, '$1') : step.message,
+          request: step.request && { ...step.request, url: maskUrl(step.request.url) },
+          response: maskResponse(step.response),
+          variables: maskAll(step.variables),
+        })),
+      },
+      values,
+    ),
+    variables: maskAll(run.variables),
   };
 }
 
 function maskCall(call) {
-  return { ...call, requestHeaders: maskRows(call.requestHeaders), ...(call.response !== undefined && { response: maskResponse(call.response) }) };
+  return {
+    ...call,
+    url: maskUrl(call.url),
+    ...(call.requestHeaders && { requestHeaders: maskRows(call.requestHeaders) }),
+    ...(call.response !== undefined && { response: maskResponse(call.response) }),
+  };
 }
 
 module.exports = { createAgentBridge, MASK, OPERATIONS };
